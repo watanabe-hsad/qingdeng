@@ -48,7 +48,7 @@
 
       <div class="sidebar-foot">
         <div id="stats-line">加载中…</div>
-        <button type="button" class="linkish" id="btn-sync">同步进度</button>
+        <button type="button" class="linkish" id="btn-sync">进度备份</button>
         <button type="button" class="linkish" id="btn-reset-progress">清除本地进度</button>
       </div>
     </aside>
@@ -73,9 +73,9 @@
         <section class="home" id="view-home">
           <div class="hero">
             <div class="hero-copy">
-              <p class="hero-kicker">离线题库 · 进度本机保存</p>
-              <h1>开始学习</h1>
-              <p class="muted hero-desc">题目整理自澄潇宇大观题库。点左侧分类，默认以列表连续刷题；需要时再切单题模式。</p>
+              <p class="hero-kicker">澄潇宇大观题库 · 本机</p>
+              <h1>打开一章就开始</h1>
+              <p class="muted hero-desc">点左侧分类，列表往下刷。答案、掌握、导出都在本题上。进度只记在这台设备。</p>
             </div>
             <button type="button" class="btn primary hero-cta" id="btn-start">从高等数学开始 →</button>
           </div>
@@ -204,7 +204,7 @@
       <label class="check"><input type="checkbox" id="export-answers" checked /> 包含答案</label>
       <label class="check"><input type="checkbox" id="export-expl" checked /> 包含解析</label>
     </div>
-    <p class="hint-note">单次建议不超过 80 题；太多时浏览器生成预览会变慢。大分类请按章节分批导出。</p>
+    <p class="hint-note">不限题量。题很多时预览会排一会儿，可以先喝口水。</p>
     <div class="sheet-actions">
       <button type="button" class="btn" data-close="dlg-export">取消</button>
       <button type="button" class="btn primary" id="btn-export-go">生成预览</button>
@@ -213,15 +213,44 @@
 
   <dialog id="dlg-sync" class="sheet sheet-wide">
     <div class="sheet-head">
-      <h2>同步进度</h2>
+      <h2>进度</h2>
       <button type="button" class="icon-btn" data-close="dlg-sync" aria-label="关闭">×</button>
     </div>
-    <p class="sheet-lead">本站不能直接连大观园接口。推上去、拉回来都在官网用 F12 控制台跑一次脚本。</p>
     <div class="sync-tabs" role="tablist">
-      <button type="button" class="sync-tab active" data-sync-tab="push">写到大观园</button>
-      <button type="button" class="sync-tab" data-sync-tab="pull">拉回本站</button>
+      <button type="button" class="sync-tab active" data-progress-tab="local">本机备份</button>
+      <button type="button" class="sync-tab" data-progress-tab="official">大观园 · 电脑</button>
     </div>
 
+    <div id="sync-panel-local">
+      <p class="sheet-lead">进度记在这台设备的浏览器里，手机电脑都能用，不必登录，也不必连大观园。换设备或清站点数据会丢，导出一份 JSON 即可带走。</p>
+      <ul class="sync-stats" id="local-stats">
+        <li>已掌握 <strong id="local-n-mastered">0</strong></li>
+        <li>易错 <strong id="local-n-forgot">0</strong></li>
+        <li>学习中 <strong id="local-n-learning">0</strong></li>
+      </ul>
+      <p class="muted" id="local-updated"></p>
+      <div class="sheet-actions inline">
+        <button type="button" class="btn primary" id="btn-download-progress">下载备份</button>
+        <button type="button" class="btn" id="btn-share-progress" hidden>分享备份</button>
+        <button type="button" class="btn" id="btn-copy-backup">复制备份</button>
+      </div>
+      <h3 class="subhead">从备份恢复</h3>
+      <p>把以前下载的 JSON 导回来。文件、剪贴板、粘贴都可以。</p>
+      <div class="sheet-actions inline">
+        <button type="button" class="btn" id="btn-import-file">选择文件</button>
+        <button type="button" class="btn" id="btn-import-clipboard">从剪贴板导入</button>
+        <input id="import-file" type="file" accept="application/json,.json" hidden />
+      </div>
+      <textarea id="import-text" class="import-area" rows="5" placeholder="也可把进度 JSON 粘贴在这里，再点写入"></textarea>
+      <button type="button" class="btn" id="btn-import-apply">写入本地记录</button>
+    </div>
+
+    <div id="sync-panel-official" hidden>
+      <p class="sheet-lead">可选，不是必须。要把标记写回澄潇宇大观园，得在<strong>电脑</strong>上打开官网控制台。手机浏览器做不了这一步。</p>
+      <div class="sync-tabs" role="tablist">
+        <button type="button" class="sync-tab active" data-sync-tab="push">写到大观园</button>
+        <button type="button" class="sync-tab" data-sync-tab="pull">拉回本站</button>
+      </div>
     <div id="sync-panel-push">
       <ol class="guide">
         <li>
@@ -239,7 +268,6 @@
           <p>脚本里已经带上当前进度。</p>
           <div class="sheet-actions inline">
             <button type="button" class="btn primary" id="btn-copy-script">复制写入脚本</button>
-            <button type="button" class="btn" id="btn-download-progress">下载备份</button>
           </div>
         </li>
         <li>
@@ -286,18 +314,11 @@
           </ul>
         </li>
         <li>
-          <h3>回到本站，写入本地记录</h3>
-          <p>优先点「从剪贴板导入」。不行就粘贴到下面，或选择刚下载的 JSON。</p>
-          <div class="sheet-actions inline">
-            <button type="button" class="btn primary" id="btn-import-clipboard">从剪贴板导入</button>
-            <button type="button" class="btn" id="btn-import-file">选择文件</button>
-            <input id="import-file" type="file" accept="application/json,.json" hidden />
-          </div>
-          <textarea id="import-text" class="import-area" rows="5" placeholder="也可把进度 JSON 粘贴在这里，再点下方写入"></textarea>
-          <button type="button" class="btn" id="btn-import-apply">写入本地记录</button>
-          <p class="hint-note">只会更新大观园里已有标记的题：掌握 → 已掌握，完全不会 → 易错，不熟练 → 学习中。本站多出来的标记不会被删掉。</p>
+          <h3>回到本站，用「本机备份」写入</h3>
+          <p>脚本会复制 JSON 并下载文件。切到上面的「本机备份」，从剪贴板或文件导入即可。对应：掌握 → 已掌握，完全不会 → 易错，不熟练 → 学习中。</p>
         </li>
       </ol>
+    </div>
     </div>
 
     <div class="sheet-actions">
@@ -316,7 +337,7 @@
         <button type="button" class="btn primary" id="btn-print-go">打印 / 存为 PDF</button>
       </div>
     </div>
-    <p class="print-tip no-print">打印对话框里，目标选「另存为 PDF」，纸张 A4，边距默认即可。建议文件名见预览封面。</p>
+    <p class="print-tip no-print">打印对话框里，目标选「另存为 PDF」，纸张 A4，边距默认即可。</p>
     <div id="print-doc" class="print-doc"></div>
   </div>
 

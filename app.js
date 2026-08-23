@@ -106,8 +106,13 @@
   }
 
   function savePicked() {
-    localStorage.setItem(PICK_KEY, JSON.stringify([...state.picked]));
+    try {
+      localStorage.setItem(PICK_KEY, JSON.stringify([...state.picked]));
+    } catch {
+      /* quota */
+    }
     refreshPickUI();
+    schedulePersist();
   }
 
   function isPicked(id) {
@@ -152,9 +157,122 @@
     if (single && q) single.checked = isPicked(q.id);
   }
 
+  const IDB_NAME = "daguan-math";
+  const IDB_VER = 1;
+  let idbPromise = null;
+  let persistTimer = 0;
+
+  function openIdb() {
+    if (idbPromise) return idbPromise;
+    if (!window.indexedDB) {
+      idbPromise = Promise.resolve(null);
+      return idbPromise;
+    }
+    idbPromise = new Promise((resolve) => {
+      let req;
+      try {
+        req = indexedDB.open(IDB_NAME, IDB_VER);
+      } catch {
+        resolve(null);
+        return;
+      }
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains("kv")) db.createObjectStore("kv");
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    });
+    return idbPromise;
+  }
+
+  function idbGet(key) {
+    return openIdb().then(
+      (db) =>
+        new Promise((resolve) => {
+          if (!db) return resolve(undefined);
+          try {
+            const req = db.transaction("kv", "readonly").objectStore("kv").get(key);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(undefined);
+          } catch {
+            resolve(undefined);
+          }
+        })
+    );
+  }
+
+  function idbSet(key, value) {
+    return openIdb().then(
+      (db) =>
+        new Promise((resolve) => {
+          if (!db) return resolve();
+          try {
+            const req = db.transaction("kv", "readwrite").objectStore("kv").put(value, key);
+            req.onsuccess = () => resolve();
+            req.onerror = () => resolve();
+          } catch {
+            resolve();
+          }
+        })
+    );
+  }
+
+  function mergeProgress(a, b) {
+    const out = { ...(a || {}) };
+    for (const [id, p] of Object.entries(b || {})) {
+      if (!p || typeof p !== "object") continue;
+      const cur = out[id];
+      if (!cur) out[id] = p;
+      else if ((p.updated_at || 0) >= (cur.updated_at || 0)) out[id] = { ...cur, ...p };
+    }
+    return out;
+  }
+
+  function flushPersist() {
+    persistTimer = 0;
+    try {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(state.progress));
+    } catch {
+      /* quota: IndexedDB still holds it */
+    }
+    try {
+      localStorage.setItem(PICK_KEY, JSON.stringify([...state.picked]));
+    } catch {
+      /* ignore */
+    }
+    idbSet("progress", state.progress);
+    idbSet("picked", [...state.picked]);
+    idbSet("saved_at", Date.now());
+  }
+
+  function schedulePersist() {
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = setTimeout(flushPersist, 240);
+  }
+
+  async function hydrateStores() {
+    try {
+      const [p, pick, savedAt] = await Promise.all([
+        idbGet("progress"),
+        idbGet("picked"),
+        idbGet("saved_at"),
+      ]);
+      if (p && typeof p === "object") state.progress = mergeProgress(state.progress, p);
+      if (Array.isArray(pick)) {
+        for (const id of pick) state.picked.add(String(id));
+      }
+      if (savedAt) state.savedAt = savedAt;
+      flushPersist();
+    } catch {
+      /* stay on localStorage */
+    }
+  }
+
   function saveProgress() {
-    localStorage.setItem(PROGRESS_KEY, JSON.stringify(state.progress));
+    state.savedAt = Date.now();
     updateStats();
+    schedulePersist();
   }
 
   function loadMode() {
@@ -1284,9 +1402,6 @@
     renderHome();
   }
 
-  const EXPORT_SOFT_LIMIT = 80;
-  const EXPORT_HARD_LIMIT = 250;
-
   function formatDate(d = new Date()) {
     return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
   }
@@ -1324,11 +1439,20 @@
       else if (p.mastery === "learning") map[id] = "l";
     }
     return {
-      v: 1,
+      v: 2,
       src: "daguan-math",
       at: Date.now(),
       map,
+      progress: state.progress,
     };
+  }
+
+  function backupFilename() {
+    return `daguan-progress-${isoDate()}.json`;
+  }
+
+  function backupText() {
+    return JSON.stringify(buildProgressPayload(), null, 2);
   }
 
   async function copyText(text) {
@@ -1405,36 +1529,31 @@
     return `<div class="print-opts">${rows}</div>`;
   }
 
-  function buildPrintDoc(qs, { title, withAnswers, withExpl }) {
-    const date = formatDate();
-    const fname = `大观园-${safeFilename(title)}-${isoDate()}.pdf`;
+  function printMastHtml(qs, { title, withAnswers, withExpl }) {
     const extra = [withAnswers ? "含答案" : "", withExpl ? "含解析" : ""].filter(Boolean).join(" · ");
-    const mast = `
-      <header class="print-mast">
+    return `<header class="print-mast">
         <strong>${escapeHtml(title)}</strong>
-        <span>${qs.length} 题${extra ? " · " + extra : ""} · ${escapeHtml(date)}</span>
+        <span>${qs.length} 题${extra ? " · " + extra : ""} · ${escapeHtml(formatDate())}</span>
       </header>`;
-    const items = qs
-      .map((q, i) => {
-        const bits = [TYPE_LABEL[q.type] || q.type, q.source, `#${q.id}`].filter(Boolean);
-        const meta = `${i + 1}. ${bits.join(" · ")}`;
-        let key = "";
-        if (withAnswers) {
-          key = `<div class="print-key"><div class="print-key-row"><span class="print-lab">答</span><div class="md">${renderMarkdown(q.answer || "（无）")}</div></div>`;
-          if (withExpl) {
-            key += `<div class="print-key-row"><span class="print-lab">析</span><div class="md">${renderMarkdown(q.explanation || "（无）")}</div></div>`;
-          }
-          key += `</div>`;
-        }
-        return `<article class="print-q">
+  }
+
+  function printQuestionHtml(q, i, { withAnswers, withExpl }) {
+    const bits = [TYPE_LABEL[q.type] || q.type, q.source, `#${q.id}`].filter(Boolean);
+    const meta = `${i + 1}. ${bits.join(" · ")}`;
+    let key = "";
+    if (withAnswers) {
+      key = `<div class="print-key"><div class="print-key-row"><span class="print-lab">答</span><div class="md">${renderMarkdown(q.answer || "（无）")}</div></div>`;
+      if (withExpl) {
+        key += `<div class="print-key-row"><span class="print-lab">析</span><div class="md">${renderMarkdown(q.explanation || "（无）")}</div></div>`;
+      }
+      key += `</div>`;
+    }
+    return `<article class="print-q">
           <p class="print-q-meta">${escapeHtml(meta)}</p>
           <div class="md stem">${renderMarkdown(q.stem)}</div>
           ${renderPrintOptions(q)}
           ${key}
         </article>`;
-      })
-      .join("");
-    return { html: mast + items, filename: fname };
   }
 
   async function waitPrintAssets(root) {
@@ -1457,7 +1576,10 @@
     }
   }
 
+  let printGen = 0;
+
   function closePrintPreview() {
+    printGen += 1;
     document.body.classList.remove("print-preview");
     const stage = $("#print-stage");
     stage.hidden = true;
@@ -1465,16 +1587,35 @@
     $("#print-doc").innerHTML = "";
   }
 
+  function yieldFrame() {
+    return new Promise((r) => requestAnimationFrame(() => r()));
+  }
+
   async function openPrintPreview(qs, opts) {
-    const { html, filename } = buildPrintDoc(qs, opts);
+    const gen = ++printGen;
+    const fname = `大观园-${safeFilename(opts.title)}-${isoDate()}.pdf`;
     const stage = $("#print-stage");
     const doc = $("#print-doc");
-    doc.innerHTML = html;
-    $("#print-meta").textContent = `${qs.length} 题 · ${opts.title} · ${filename}`;
+    doc.innerHTML = printMastHtml(qs, opts);
+    $("#print-meta").textContent = `正在排版 0 / ${qs.length}`;
     stage.hidden = false;
     stage.classList.remove("hidden");
     document.body.classList.add("print-preview");
     window.scrollTo(0, 0);
+
+    const chunk = 8;
+    for (let i = 0; i < qs.length; i += chunk) {
+      if (gen !== printGen) return;
+      let html = "";
+      const end = Math.min(i + chunk, qs.length);
+      for (let j = i; j < end; j++) html += printQuestionHtml(qs[j], j, opts);
+      doc.insertAdjacentHTML("beforeend", html);
+      $("#print-meta").textContent = `正在排版 ${end} / ${qs.length}`;
+      await yieldFrame();
+      if (i && i % 64 === 0) await new Promise((r) => setTimeout(r, 0));
+    }
+    if (gen !== printGen) return;
+    $("#print-meta").textContent = `${qs.length} 题 · ${opts.title} · ${fname}`;
     await waitPrintAssets(doc);
   }
 
@@ -1523,16 +1664,6 @@
         );
         return;
       }
-      if (qs.length > EXPORT_HARD_LIMIT) {
-        toast(`一次最多 ${EXPORT_HARD_LIMIT} 题，请换更小的分类或筛选后再导出`);
-        return;
-      }
-      if (qs.length > EXPORT_SOFT_LIMIT) {
-        const ok = confirm(
-          `将导出 ${qs.length} 题。题目较多时预览和打印会比较慢，建议按章节分批。仍然继续？`
-        );
-        if (!ok) return;
-      }
       closeSheet("dlg-export");
       await openPrintPreview(qs, {
         title: exportScopeLabel(scope),
@@ -1550,20 +1681,34 @@
 
   function refreshSyncStats() {
     const b = progressBuckets();
-    $("#sync-n-mastered").textContent = String(b.mastered.length);
-    $("#sync-n-forgot").textContent = String(b.forgot.length);
-    $("#sync-n-learning").textContent = String(b.learning.length);
+    const set = (id, n) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = String(n);
+    };
+    set("sync-n-mastered", b.mastered.length);
+    set("sync-n-forgot", b.forgot.length);
+    set("sync-n-learning", b.learning.length);
+    set("local-n-mastered", b.mastered.length);
+    set("local-n-forgot", b.forgot.length);
+    set("local-n-learning", b.learning.length);
+    const updated = $("#local-updated");
+    if (updated) {
+      updated.textContent = state.savedAt
+        ? `本机最近写入 ${formatDate(new Date(state.savedAt))} ${String(new Date(state.savedAt).getHours()).padStart(2, "0")}:${String(new Date(state.savedAt).getMinutes()).padStart(2, "0")}`
+        : "";
+    }
     const empty = !b.mastered.length && !b.forgot.length && !b.learning.length;
     const hint = $("#sync-empty-hint");
     if (hint) hint.hidden = !empty;
     const copyBtn = $("#btn-copy-script");
-    const dlBtn = $("#btn-download-progress");
     if (copyBtn) copyBtn.disabled = empty;
-    if (dlBtn) dlBtn.disabled = empty;
+    const share = $("#btn-share-progress");
+    if (share) share.hidden = !navigator.share;
   }
 
   function officialSyncScript() {
-    const payload = buildProgressPayload();
+    const full = buildProgressPayload();
+    const payload = { v: 1, src: full.src, at: full.at, map: full.map };
     return `(() => {
   const payload = ${JSON.stringify(payload)};
   if (!payload || !payload.map) {
@@ -1746,8 +1891,11 @@
 })();`;
   }
 
-  function parseProgressMap(text) {
+  function parseProgressBundle(text) {
     const data = JSON.parse(text);
+    if (data && data.progress && typeof data.progress === "object" && !Array.isArray(data.progress)) {
+      return { kind: "full", progress: data.progress };
+    }
     const map = {};
     const put = (id, code) => {
       const key = String(id);
@@ -1758,7 +1906,7 @@
     };
     if (data && data.map && typeof data.map === "object" && !Array.isArray(data.map)) {
       for (const [id, v] of Object.entries(data.map)) put(id, v);
-      return map;
+      return { kind: "map", map };
     }
     if (data && typeof data === "object" && !Array.isArray(data)) {
       for (const [id, v] of Object.entries(data)) {
@@ -1766,7 +1914,7 @@
         else if (typeof v === "string") put(id, v);
       }
     }
-    return map;
+    return { kind: "map", map };
   }
 
   function applyImportedMap(map) {
@@ -1784,6 +1932,7 @@
       n += 1;
     }
     saveProgress();
+    flushPersist();
     renderHome();
     if (state.view === "browse") {
       if (state.mode === "list") renderFeed(true);
@@ -1800,20 +1949,39 @@
       toast("没有可导入的内容");
       return;
     }
-    let map;
+    let bundle;
     try {
-      map = parseProgressMap(raw);
+      bundle = parseProgressBundle(raw);
     } catch {
       toast("JSON 解析失败，请检查粘贴内容");
       return;
     }
-    const n = applyImportedMap(map);
+    let n = 0;
+    if (bundle.kind === "full") {
+      state.progress = mergeProgress(state.progress, bundle.progress);
+      saveProgress();
+      flushPersist();
+      renderHome();
+      if (state.view === "browse") {
+        if (state.mode === "list") renderFeed(true);
+        else renderSingle();
+      }
+      refreshSyncStats();
+      updateStats();
+      n = Object.keys(bundle.progress).length;
+    } else {
+      n = applyImportedMap(bundle.map);
+    }
     if (n) toast(`已写入本地 ${n} 题`);
   }
 
   function bindUI() {
     $("#btn-open-sidebar").addEventListener("click", () => els.sidebar.classList.add("open"));
     $("#btn-close-sidebar").addEventListener("click", () => els.sidebar.classList.remove("open"));
+    window.addEventListener("pagehide", flushPersist);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushPersist();
+    });
     $("#btn-home").addEventListener("click", goHome);
     $("#btn-brand").addEventListener("click", (e) => {
       e.preventDefault();
@@ -1867,6 +2035,7 @@
       if (!confirm("确定清除本机全部做题进度？")) return;
       state.progress = {};
       saveProgress();
+      flushPersist();
       renderHome();
       if (state.view === "browse") {
         if (state.mode === "list") renderFeed(true);
@@ -1897,16 +2066,45 @@
       openSheet("dlg-sync");
     });
     $("#btn-download-progress").addEventListener("click", () => {
-      downloadText(
-        `daguan-progress-${isoDate()}.json`,
-        JSON.stringify(buildProgressPayload(), null, 2),
-        "application/json"
-      );
+      downloadText(backupFilename(), backupText(), "application/json");
       toast("已开始下载备份");
+    });
+    $("#btn-copy-backup").addEventListener("click", async () => {
+      const ok = await copyText(backupText());
+      toast(ok ? "已复制备份 JSON" : "复制失败，请改用下载");
+    });
+    $("#btn-share-progress").addEventListener("click", async () => {
+      const name = backupFilename();
+      const text = backupText();
+      try {
+        const file = new File([text], name, { type: "application/json" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: "大观园进度" });
+          return;
+        }
+        if (navigator.share) {
+          await navigator.share({ title: "大观园进度", text });
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+      downloadText(name, text, "application/json");
+      toast("已改为下载备份");
     });
     $("#btn-copy-script").addEventListener("click", async () => {
       const ok = await copyText(officialSyncScript());
       toast(ok ? "已复制，到大观园按 F12 打开控制台粘贴" : "复制失败，请改用下载备份");
+    });
+    document.querySelectorAll("[data-progress-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tab = btn.dataset.progressTab;
+        document.querySelectorAll("[data-progress-tab]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.progressTab === tab);
+        });
+        $("#sync-panel-local").hidden = tab !== "local";
+        $("#sync-panel-official").hidden = tab !== "official";
+      });
     });
     document.querySelectorAll("[data-sync-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -2028,6 +2226,7 @@
   async function init() {
     bindUI();
     applyModeUI();
+    const hydrated = hydrateStores();
     try {
       indexesReady = Promise.all([
         fetchJSON(`${DATA}/category_questions.json`),
@@ -2039,6 +2238,7 @@
       const [manifest, categories] = await Promise.all([
         fetchJSON(`${DATA}/manifest.json`),
         fetchJSON(`${DATA}/categories.json`),
+        hydrated,
       ]);
       state.manifest = manifest;
       state.categories = categories;
