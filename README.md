@@ -27,7 +27,7 @@ python3 -m http.server 8765
 
 进度记在这台设备的浏览器里（localStorage + IndexedDB），刷题时自动写，不必登录。换设备或清站点数据会丢，侧栏 **进度备份** 可下载 / 分享 / 导入 JSON，手机也能用。写回澄潇宇大观园是可选项，而且只能在电脑上做。
 
-题大约六千道。配图默认从大观园的 `question-assets` 拉；接口挂了的话，图会裂，题目和解析还在。要改图床，编辑 `data/manifest.json` 的 `asset_base_remote`。
+题一万一千五百余道。本地配图在 `assets/`——它是指向 `../../03-数据采集/cxyonly-math/site/assets`（约 1.9 GB）的符号链接，不入 git；`manifest.json` 的 `asset_base_local` 让本地浏览优先用图。公开部署（GitHub Pages）不带 assets/，图加载失败时自动回退 `asset_base_remote` 的原站图床；原站图床要登录态，匿名访客看不到图。重新同步见 `../../03-数据采集/cxyonly-math/sync_bank.py`。
 
 ---
 
@@ -51,6 +51,8 @@ python3 -m http.server 8765
 
 ## 数据
 
-`data/` 是打包好的题库（分类、分片、检索）。重新抓题、重打包不在这个仓库里做。
+`data/` 是打包好的题库（分类、分片、检索）；`assets/` 是指向采集目录的符号链接（git 忽略），供本地离线刷题。
 
-公开仓库不含登录码、token，也不含抓取流水线。
+重新从原站拉题、下图、重打包：`../../03-数据采集/cxyonly-math/`，入口 `sync_bank.py`，说明见 [`../../03-数据采集/cxyonly-math/README.md`](../../03-数据采集/cxyonly-math/README.md)。
+
+公开仓库不含登录码、token。

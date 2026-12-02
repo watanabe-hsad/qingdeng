@@ -1,41 +1,42 @@
 {
   "version": 1,
-  "total": 6183,
+  "total": 11510,
   "types": {
-    "subjective": 4448,
-    "single_choice": 1730,
-    "multiple_choice": 5
+    "subjective": 4241,
+    "fill": 1453,
+    "single_choice": 3803,
+    "essay": 2010,
+    "multiple_choice": 3
   },
   "shards": {
     "未分类": {
       "file": "shards/未分类.json",
-      "count": 273
+      "count": 4022
     },
     "历年真题": {
       "file": "shards/历年真题.json",
-      "count": 930
+      "count": 1351
     },
     "概率统计": {
       "file": "shards/概率统计.json",
-      "count": 317
+      "count": 532
     },
-    "模拟哥专区": {
-      "file": "shards/模拟哥专区.json",
-      "count": 43
+    "模拟卷": {
+      "file": "shards/模拟卷.json",
+      "count": 984
     },
     "线性代数": {
       "file": "shards/线性代数.json",
-      "count": 958
+      "count": 986
     },
     "高等数学": {
       "file": "shards/高等数学.json",
-      "count": 3654
-    },
-    "高等数学-核心": {
-      "file": "shards/高等数学-核心.json",
-      "count": 8
+      "count": 3635
     }
   },
+  "asset_base_local": "assets/",
   "asset_base_remote": "https://cxyonly.fans/api/v1/question-assets/",
-  "asset_count": 1288
+  "asset_count": 8491,
+  "synced_at": "2026-11-23T23:18:09",
+  "source_total": 11510
 }

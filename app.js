@@ -348,23 +348,35 @@
     document.head.appendChild(link);
   }
 
+  function shaOf(src) {
+    const m = String(src).match(/(?:^|\/)assets\/([0-9a-fA-F]{64})$/);
+    if (m) return m[1];
+    if (String(src).startsWith("assets/")) return String(src).slice("assets/".length);
+    const m2 = String(src).match(/asset:\/\/sha256\/([0-9a-fA-F]{64})/i);
+    return m2 ? m2[1] : null;
+  }
+
+  function remoteAssetUrl(src) {
+    const sha = shaOf(src);
+    if (!sha) return null;
+    const base =
+      (state.manifest && state.manifest.asset_base_remote) ||
+      "https://cxyonly.fans/api/v1/question-assets/";
+    return base ? base.replace(/\/?$/, "/") + sha : null;
+  }
+
   function assetUrl(src) {
     if (!src) return src;
     if (/^https?:\/\//i.test(src) || src.startsWith("data:")) return src;
-    const m = String(src).match(/(?:^|\/)assets\/([0-9a-fA-F]{64})$/);
-    if (m) {
-      const base =
-        (state.manifest && state.manifest.asset_base_remote) ||
-        "https://cxyonly.fans/api/v1/question-assets/";
-      return base + m[1];
+    const sha = shaOf(src);
+    if (!sha) return src;
+    const local =
+      (state.manifest && (state.manifest.asset_base_local || state.manifest.asset_base)) ||
+      "assets/";
+    if (local) {
+      return local.replace(/\/?$/, "/") + sha;
     }
-    if (src.startsWith("assets/")) {
-      const base =
-        (state.manifest && state.manifest.asset_base_remote) ||
-        "https://cxyonly.fans/api/v1/question-assets/";
-      return base + src.slice("assets/".length);
-    }
-    return src;
+    return remoteAssetUrl(src) || src;
   }
 
   function renderMarkdown(text) {
@@ -2224,6 +2236,14 @@
   }
 
   async function init() {
+    // 本地 assets/ 缺失时（如不带图资源的公开部署）回退远端图床。
+    // renderMarkdown 返回 innerHTML 字符串，逐图监听器随序列化丢失，故用文档级捕获。
+    document.addEventListener("error", (ev) => {
+      const img = ev.target;
+      if (!(img instanceof HTMLImageElement)) return;
+      const fb = remoteAssetUrl(img.getAttribute("src") || "");
+      if (fb && img.src !== fb) img.src = fb;
+    }, true);
     bindUI();
     applyModeUI();
     const hydrated = hydrateStores();
