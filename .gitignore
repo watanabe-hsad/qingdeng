@@ -1,1 +1,17 @@
-assets
+# Local large math asset pool (symlinked locally, never committed)
+daguan-math/assets
+
+# Qingdeng runtime, dependencies, and private banks
+qingdeng/node_modules/
+qingdeng/web/node_modules/
+qingdeng/web/dist/
+qingdeng/data/*.db
+qingdeng/data/*.db-wal
+qingdeng/data/*.db-shm
+qingdeng/bank/
+qingdeng/.env
+
+# OS & editor junk
+.DS_Store
+._*
+*.log

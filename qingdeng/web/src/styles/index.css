@@ -1,0 +1,946 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+/* ==========================================================================
+   Swiss Monochrome Precision System (Style B — Linear / Things / Editorial)
+   ========================================================================== */
+
+:root {
+  --bg-canvas: #ffffff;
+  --bg-chrome: #fafafa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f4f4f5;
+  --bg-hover: #ececef;
+  --border-subtle: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-muted: #a1a1aa;
+  --accent: #18181b;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(24, 24, 27, 0.06);
+  --semantic-ok: #15803d;
+  --semantic-ok-bg: rgba(21, 128, 61, 0.08);
+  --semantic-err: #b91c1c;
+  --semantic-err-bg: rgba(185, 28, 28, 0.08);
+  --semantic-warn: #b45309;
+  --semantic-warn-bg: rgba(180, 83, 9, 0.08);
+}
+
+html.dark {
+  --bg-canvas: #09090b;
+  --bg-chrome: #0d0d10;
+  --bg-surface: #111114;
+  --bg-subtle: #18181b;
+  --bg-hover: #222226;
+  --border-subtle: #27272a;
+  --border-strong: #3f3f46;
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --accent: #fafafa;
+  --accent-fg: #09090b;
+  --accent-soft: rgba(250, 250, 250, 0.08);
+  --semantic-ok: #4ade80;
+  --semantic-ok-bg: rgba(74, 222, 128, 0.12);
+  --semantic-err: #f87171;
+  --semantic-err-bg: rgba(248, 113, 113, 0.12);
+  --semantic-warn: #fbbf24;
+  --semantic-warn-bg: rgba(251, 191, 36, 0.12);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family:
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    "PingFang SC",
+    "Hiragino Sans GB",
+    "Microsoft YaHei",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior-y: none;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Minimal hair-thin scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+/* Swiss Precision Surfaces (Zero bubbly shadows, crisp 1px borders) */
+.qd-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+}
+
+.qd-card-interactive {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.qd-card-interactive:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-chrome);
+}
+
+.qd-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 140ms ease;
+}
+
+.qd-btn-primary:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.qd-btn-primary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.qd-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.qd-btn-ghost:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  background: var(--bg-subtle);
+}
+
+.qd-btn-ghost:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.safe-bottom {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+/* Rich Question / Markdown / KaTeX Editorial Typography */
+.rich-content {
+  color: var(--text-primary);
+  font-size: 15.5px;
+  line-height: 1.82;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.rich-content.rich-compact {
+  font-size: 14px;
+  line-height: 1.68;
+}
+
+.rich-content p {
+  margin: 0.48em 0;
+}
+
+.rich-content p:first-child {
+  margin-top: 0;
+}
+
+.rich-content p:last-child {
+  margin-bottom: 0;
+}
+
+/* English reading: quiet click targets, no colored underlines or highlights */
+.english-word {
+  cursor: pointer;
+  border-radius: 3px;
+  text-underline-offset: 3px;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: transparent;
+  transition: background-color 120ms ease, text-decoration-color 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.english-word:hover {
+  background: var(--bg-subtle);
+  text-decoration-color: var(--border-strong);
+}
+
+.english-word:active {
+  background: var(--bg-hover);
+}
+
+.english-word.is-active {
+  background: var(--accent-soft);
+  text-decoration-color: var(--accent);
+}
+
+.english-word-popover {
+  padding: 13px 14px;
+  border-color: var(--border-strong);
+  box-shadow: 0 18px 44px rgba(9, 9, 11, 0.14);
+  animation: english-word-pop 120ms ease-out;
+}
+
+html.dark .english-word-popover {
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+}
+
+@keyframes english-word-pop {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rich-content h1,
+.rich-content h2,
+.rich-content h3,
+.rich-content h4 {
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 1.1em 0 0.45em;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+}
+
+.rich-content h1 {
+  font-size: 1.2em;
+}
+.rich-content h2 {
+  font-size: 1.08em;
+}
+.rich-content h3 {
+  font-size: 1em;
+}
+
+.rich-content ul,
+.rich-content ol {
+  margin: 0.45em 0;
+  padding-left: 1.45em;
+}
+
+.rich-content li {
+  margin: 0.24em 0;
+}
+
+.rich-content blockquote {
+  margin: 0.7em 0;
+  padding: 0.55em 0.9em;
+  border-left: 2px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border-radius: 0 6px 6px 0;
+}
+
+.rich-content pre {
+  margin: 0.75em 0;
+  padding: 0.85em 1em;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  overflow-x: auto;
+  font-family: "JetBrains Mono", "SF Mono", Menlo, monospace;
+  font-size: 13px;
+  line-height: 1.58;
+}
+
+.rich-content code {
+  font-family: "JetBrains Mono", "SF Mono", Menlo, monospace;
+  font-size: 0.88em;
+  background: var(--bg-subtle);
+  padding: 0.12em 0.36em;
+  border-radius: 4px;
+}
+
+.rich-content pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.rich-content table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.75em 0;
+  font-size: 13.5px;
+  overflow-x: auto;
+  display: block;
+}
+
+.rich-content th,
+.rich-content td {
+  border: 1px solid var(--border-subtle);
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.rich-content th {
+  background: var(--bg-subtle);
+  font-weight: 600;
+}
+
+.rich-content img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  margin: 0.5em 0;
+  cursor: zoom-in;
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+}
+
+.rich-content .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.35em 0;
+  margin: 0.55em 0;
+}
+
+/* Active Recall Cloze Mode (Handbook masking) */
+.cloze-active .katex,
+.cloze-active strong,
+.cloze-active mark {
+  background: var(--text-primary);
+  color: transparent !important;
+  border-radius: 4px;
+  padding: 0 4px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+  user-select: none;
+}
+
+.cloze-active .katex *,
+.cloze-active strong *,
+.cloze-active mark * {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.cloze-active .katex:hover,
+.cloze-active strong:hover,
+.cloze-active mark:hover,
+.cloze-active .cloze-revealed {
+  background: var(--bg-subtle);
+  color: var(--text-primary) !important;
+}
+
+.cloze-active .katex:hover *,
+.cloze-active strong:hover *,
+.cloze-active mark:hover *,
+.cloze-active .cloze-revealed * {
+  opacity: 1;
+}
+
+/* Formula Dictation Cloze Mode (mathf): keep prompts & inline conditions visible, mask only answer blocks */
+.cloze-formula-active .katex-display,
+.cloze-formula-active blockquote {
+  position: relative;
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  padding: 8px 12px;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cloze-formula-active blockquote {
+  border-left: 2px dashed var(--border-strong);
+}
+
+.cloze-formula-active .katex-display > *,
+.cloze-formula-active blockquote > * {
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.cloze-formula-active .katex-display::after,
+.cloze-formula-active blockquote::after {
+  content: "悬停或点击核对答案";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.cloze-formula-active .katex-display:hover,
+.cloze-formula-active blockquote:hover,
+.cloze-formula-active .katex-display.cloze-revealed,
+.cloze-formula-active blockquote.cloze-revealed {
+  background: var(--bg-chrome);
+  border-style: solid;
+  border-color: var(--border-subtle);
+}
+
+.cloze-formula-active .katex-display:hover > *,
+.cloze-formula-active blockquote:hover > *,
+.cloze-formula-active .katex-display.cloze-revealed > *,
+.cloze-formula-active blockquote.cloze-revealed > * {
+  opacity: 1;
+}
+
+.cloze-formula-active .katex-display:hover::after,
+.cloze-formula-active blockquote:hover::after,
+.cloze-formula-active .katex-display.cloze-revealed::after,
+.cloze-formula-active blockquote.cloze-revealed::after {
+  opacity: 0;
+}
+
+.cloze-formula-active table tbody td:not(:first-child) {
+  position: relative;
+  background: var(--bg-subtle);
+  color: transparent !important;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.cloze-formula-active table tbody td:not(:first-child) * {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.cloze-formula-active table tbody td:not(:first-child):hover,
+.cloze-formula-active table tbody td:not(:first-child).cloze-revealed {
+  background: transparent;
+  color: var(--text-primary) !important;
+}
+
+.cloze-formula-active table tbody td:not(:first-child):hover *,
+.cloze-formula-active table tbody td:not(:first-child).cloze-revealed * {
+  opacity: 1;
+}
+
+/* Scratchpad paper pattern backgrounds */
+.paper-dot {
+  background-color: var(--bg-surface);
+  background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.paper-lined {
+  background-color: var(--bg-surface);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 31px,
+    var(--border-subtle) 31px,
+    var(--border-subtle) 32px
+  );
+}
+
+.paper-blank {
+  background-color: var(--bg-surface);
+}
+
+/* ==========================================================================
+   Clean A4 Print Stylesheet
+   Exam paper, compact worksheet, answers appendix and handbook booklet.
+   @page margin is 0 so Chrome never prints its URL/date header or footer;
+   every page gets its margins from the cloning root padding instead.
+   ========================================================================== */
+
+#qd-print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body.qd-printing #root,
+  body.qd-printing .ant-modal-root,
+  body.qd-printing .ant-drawer,
+  body.qd-printing .ant-message,
+  body.qd-printing .ant-tooltip,
+  body.qd-printing .ant-popover,
+  body.qd-printing .no-print {
+    display: none !important;
+  }
+
+  body.qd-printing #qd-print-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    padding: 15mm 14mm 16mm 14mm;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: "Songti SC", "Noto Serif SC", "PingFang SC", Georgia, serif;
+    font-size: 10.2pt;
+    line-height: 1.62;
+  }
+
+  /* ---- Compact worksheet: dense, quiet, no ornament ---- */
+  body.qd-printing #qd-print-root.print-compact {
+    padding: 7mm 8mm 8mm 8mm;
+    font-size: 8.7pt;
+    line-height: 1.34;
+  }
+
+  #qd-print-root .print-header {
+    border-bottom: 0.9pt solid #111111;
+    padding-bottom: 4pt;
+    margin-bottom: 7pt;
+  }
+
+  #qd-print-root .print-title {
+    font-size: 14pt;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    margin: 0 0 3pt 0;
+  }
+
+  #qd-print-root.print-compact .print-title {
+    font-size: 11pt;
+    margin-bottom: 0.5pt;
+  }
+
+  #qd-print-root .print-meta {
+    font-size: 8.5pt;
+    color: #555555;
+    display: flex;
+    justify-content: space-between;
+    gap: 12pt;
+  }
+
+  #qd-print-root.print-compact .print-meta {
+    font-size: 7.6pt;
+  }
+
+  #qd-print-root .print-question {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin-bottom: 13pt;
+    padding-bottom: 9pt;
+    border-bottom: 0.5pt solid #e4e4e7;
+  }
+
+  #qd-print-root.print-compact .print-question {
+    margin-bottom: 2.5pt;
+    padding-bottom: 2pt;
+    border-bottom: 0.3pt solid #ededed;
+  }
+
+  #qd-print-root .print-compact-stem {
+    display: flex;
+    align-items: flex-start;
+    gap: 4pt;
+  }
+
+  #qd-print-root .print-compact-stem .rich-content {
+    flex: 1;
+    min-width: 0;
+  }
+
+  #qd-print-root .print-q-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8pt;
+    margin-bottom: 3pt;
+    font-family: -apple-system, "PingFang SC", sans-serif;
+    font-size: 8.5pt;
+    color: #666666;
+  }
+
+  #qd-print-root.print-compact .print-q-head {
+    margin-bottom: 1pt;
+    font-size: 7.4pt;
+    color: #777777;
+  }
+
+  #qd-print-root .print-q-num {
+    font-weight: 700;
+    color: #000000;
+    font-size: 10.2pt;
+  }
+
+  #qd-print-root.print-compact .print-q-num {
+    font-size: 9.3pt;
+    flex-shrink: 0;
+    min-width: 13pt;
+  }
+
+  #qd-print-root .print-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3pt 14pt;
+    margin-top: 4pt;
+    padding-left: 12pt;
+  }
+
+  #qd-print-root .print-options.single-col {
+    grid-template-columns: 1fr;
+  }
+
+  #qd-print-root .print-options.short-opts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1pt 10pt;
+  }
+
+  #qd-print-root.print-compact .print-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.3pt 8pt;
+    margin-top: 1pt;
+    padding-left: 7pt;
+  }
+
+  #qd-print-root.print-compact .print-options.short-opts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  #qd-print-root.print-compact .print-options.single-col {
+    grid-template-columns: 1fr;
+  }
+
+  /* ---- Exam paper: masthead, candidate line, section rules ---- */
+  #qd-print-root.exam-hall {
+    position: relative;
+    font-family: "Songti SC", "STSong", "Noto Serif SC", "SimSun", Georgia, serif;
+    font-size: 10.4pt;
+    line-height: 1.6;
+    color: #000000 !important;
+  }
+
+  #qd-print-root.exam-hall.has-seal-line {
+    padding-left: 24mm;
+  }
+
+  #qd-print-root .exam-seal-gutter {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 10mm;
+    border-right: 0.6pt dashed #555555;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20mm 1mm;
+    font-size: 7.5pt;
+    color: #444444;
+    letter-spacing: 0.2em;
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+  }
+
+  #qd-print-root .exam-masthead {
+    text-align: center;
+    margin-bottom: 6pt;
+  }
+
+  #qd-print-root .exam-masthead-kicker {
+    font-size: 9.5pt;
+    letter-spacing: 0.12em;
+    color: #333333;
+    margin-bottom: 3pt;
+  }
+
+  #qd-print-root .exam-masthead-title {
+    font-size: 16pt;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    margin: 0 0 3pt 0;
+  }
+
+  #qd-print-root .exam-masthead-sub {
+    font-size: 9pt;
+    color: #333333;
+  }
+
+  #qd-print-root .exam-candidate-row {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8pt;
+    font-size: 9pt;
+    margin: 4pt 0 9pt 0;
+    padding: 4pt 0;
+    border-top: 0.7pt solid #111111;
+    border-bottom: 0.7pt solid #111111;
+  }
+
+  #qd-print-root .exam-section-header {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6pt;
+    margin: 13pt 0 8pt 0;
+    padding-bottom: 3pt;
+    border-bottom: 0.8pt solid #111111;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  #qd-print-root .exam-section-title {
+    font-size: 11pt;
+    font-weight: 700;
+    font-family: "Heiti SC", "PingFang SC", "SimHei", sans-serif;
+  }
+
+  #qd-print-root .exam-section-sub {
+    font-size: 8.5pt;
+    color: #444444;
+  }
+
+  #qd-print-root .exam-question {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin-bottom: 8pt;
+  }
+
+  #qd-print-root .exam-q-stem-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 4pt;
+  }
+
+  #qd-print-root .exam-q-num {
+    font-weight: 700;
+    flex-shrink: 0;
+    min-width: 32pt;
+    white-space: nowrap;
+  }
+
+  #qd-print-root .exam-q-points {
+    font-size: 8pt;
+    font-weight: 400;
+    color: #333333;
+    margin-left: 2pt;
+  }
+
+  /* Optional handwriting space (off by default; user brings answer sheets) */
+  #qd-print-root .exam-answer-box {
+    margin-top: 7pt;
+    border: 0.6pt solid #999999;
+    border-radius: 0;
+    position: relative;
+    padding: 4pt 7pt;
+    background: #ffffff;
+  }
+
+  #qd-print-root .exam-answer-box.dot-grid {
+    background-image: radial-gradient(#d4d4d8 0.75px, transparent 0.75px);
+    background-size: 14pt 14pt;
+  }
+
+  #qd-print-root .exam-answer-box.lined-grid {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0pt,
+      transparent 20pt,
+      #d4d4d8 20pt,
+      #d4d4d8 20.6pt
+    );
+  }
+
+  #qd-print-root .exam-answer-cue {
+    font-size: 9pt;
+    font-weight: 600;
+    color: #333333;
+  }
+
+  /* ---- Passages ---- */
+  #qd-print-root .exam-passage,
+  #qd-print-root .print-passage {
+    border-top: 0.5pt solid #a1a1aa;
+    border-bottom: 0.5pt solid #a1a1aa;
+    padding: 5pt 0;
+    margin-bottom: 9pt;
+  }
+
+  #qd-print-root .exam-passage-label,
+  #qd-print-root .print-passage-label {
+    font-family: -apple-system, "PingFang SC", sans-serif;
+    font-size: 7.8pt;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: #52525b;
+    margin-bottom: 3pt;
+  }
+
+  #qd-print-root .print-passage {
+    margin-bottom: 6pt;
+    padding: 4pt 0;
+  }
+
+  /* ---- Answers appendix ---- */
+  #qd-print-root .print-page-break {
+    page-break-before: always;
+    break-before: page;
+  }
+
+  #qd-print-root .print-answer-key {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 3pt 8pt;
+    margin-bottom: 12pt;
+    padding: 7pt 9pt;
+    border: 0.6pt solid #333333;
+    font-size: 8.8pt;
+    font-family: "JetBrains Mono", "PingFang SC", monospace;
+  }
+
+  /* ---- Handbook ---- */
+  #qd-print-root .print-two-col {
+    column-count: 2;
+    column-gap: 14pt;
+  }
+
+  #qd-print-root .print-handbook-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin-bottom: 9pt;
+    padding: 6pt 0;
+    border-bottom: 0.4pt solid #e4e4e7;
+  }
+
+  /* ---- Rich text ---- */
+  #qd-print-root .rich-content {
+    font-size: 10.2pt;
+    line-height: 1.58;
+    color: #000000 !important;
+  }
+
+  #qd-print-root.print-compact .rich-content {
+    font-size: 8.5pt;
+    line-height: 1.32;
+  }
+
+  #qd-print-root .print-answer-item .rich-content {
+    font-size: 9.6pt;
+    line-height: 1.5;
+  }
+
+  #qd-print-root .rich-content img {
+    max-height: 210pt;
+    border: none;
+  }
+
+  #qd-print-root .rich-content .katex-display {
+    margin: 4pt 0;
+  }
+
+  #qd-print-root .rich-content pre {
+    background: #ffffff !important;
+    border: 0.5pt solid #a1a1aa;
+    border-radius: 0 !important;
+    padding: 4pt 6pt !important;
+    margin: 3pt 0 !important;
+    font-size: 8.6pt;
+    line-height: 1.35;
+    white-space: pre-wrap;
+  }
+
+  #qd-print-root .rich-content code {
+    background: #ffffff !important;
+    border: none !important;
+    padding: 0 !important;
+    font-size: 8.8pt;
+  }
+
+  #qd-print-root .print-cloze .katex,
+  #qd-print-root .print-cloze strong {
+    color: transparent !important;
+    border-bottom: 0.8pt solid #222222;
+    background: transparent !important;
+  }
+
+  #qd-print-root .print-cloze .katex *,
+  #qd-print-root .print-cloze strong * {
+    opacity: 0 !important;
+  }
+
+  /* Formula dictation printable blank worksheet: keep prompts & conditions, reserve proportional blank space for answers */
+  #qd-print-root .print-cloze-formula .katex-display,
+  #qd-print-root .print-cloze-formula blockquote {
+    border: none !important;
+    border-bottom: 0.75pt dashed #666666 !important;
+    background: transparent !important;
+    min-height: 24pt;
+    padding: 4pt 0 !important;
+  }
+
+  #qd-print-root .print-cloze-formula .katex-display > *,
+  #qd-print-root .print-cloze-formula blockquote > * {
+    visibility: hidden !important;
+  }
+
+  #qd-print-root .print-cloze-formula table tbody td:not(:first-child) {
+    color: transparent !important;
+  }
+
+  #qd-print-root .print-cloze-formula table tbody td:not(:first-child) * {
+    visibility: hidden !important;
+  }
+}
