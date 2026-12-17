@@ -234,6 +234,33 @@ appDb.exec(`
     UNIQUE(user_id, word)
   );
   CREATE INDEX IF NOT EXISTS idx_ev_user_due ON english_vocab(user_id, due_at);
+
+  CREATE TABLE IF NOT EXISTS user_ai_config (
+    user_id INTEGER PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    base_url TEXT NOT NULL DEFAULT '',
+    api_key TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    vision_model TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS question_issues (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    track TEXT NOT NULL,
+    question_id TEXT NOT NULL,
+    issue_type TEXT NOT NULL DEFAULT 'content',
+    description TEXT NOT NULL DEFAULT '',
+    ai_audit_json TEXT NOT NULL DEFAULT '',
+    suggested_patch_json TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    reviewer_note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_qi_status_time ON question_issues(status, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_qi_track_q ON question_issues(track, question_id);
 `);
 
 // Safe idempotent column migrations for existing databases
@@ -252,6 +279,9 @@ ensureColumn("question_state", "last_review_at", "INTEGER");
 ensureColumn("question_state", "last_error_type", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("attempt_events", "error_type", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("users", "show_408_track", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("users", "exam_date", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("collections", "share_code", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("collections", "description", "TEXT NOT NULL DEFAULT ''");
 
 export function ensureDefaults() {
   const userRow = appDb.query("SELECT id FROM users ORDER BY id LIMIT 1").get() as { id: number } | null;

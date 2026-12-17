@@ -9,8 +9,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  EyeOff,
   Highlighter,
   Languages,
+  PenTool,
+  ShieldAlert,
+  Sparkles,
   X,
 } from "lucide-react";
 import { api } from "../api/client";
@@ -41,6 +45,9 @@ import { PracticeModals } from "./practice/PracticeModals";
 import { PracticeTopBar } from "./practice/PracticeTopBar";
 import { QuestionAnswerSection } from "./practice/QuestionAnswerSection";
 import { SprintSummaryView } from "./practice/SprintSummaryView";
+import { HandbookQuickDrawer } from "./practice/HandbookQuickDrawer";
+import { AiTutorPane } from "./practice/AiTutorPane";
+import { QualityReportModal } from "./practice/QualityReportModal";
 import { type SubmissionRecord, formatInterval } from "./practice/types";
 
 const StylusCanvas = lazy(() =>
@@ -50,18 +57,22 @@ const StylusCanvas = lazy(() =>
 interface PracticeWorkspaceProps {
   launch: PracticeLaunchConfig;
   tracks: TrackMeta[];
+  aiConfigured?: boolean;
   onExit: () => void;
   onOpenPrint: (job: PrintJobConfig) => void;
   onOpenVocab?: (tab?: "review" | "list") => void;
+  onOpenSettings?: () => void;
   onProgressMutated?: () => void;
 }
 
 export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
   launch,
   tracks,
+  aiConfigured = false,
   onExit,
   onOpenPrint,
   onOpenVocab,
+  onOpenSettings,
   onProgressMutated,
 }) => {
   const track = launch.track;
@@ -112,8 +123,13 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
   const [showZh, setShowZh] = useState(false);
   const [englishLookupEnabled, setEnglishLookupEnabled] = useState(true);
 
-  // Side workspace: handwritten scratchpad (Apple Pencil / mouse)
-  const [rightPane, setRightPane] = useState<"none" | "stylus">(() =>
+  // Anti-spoiler blind practice mode, quick handbook drawer & quality report modal
+  const [blindMode, setBlindMode] = useState<boolean>(Boolean(launch.blindMode));
+  const [handbookDrawerOpen, setHandbookDrawerOpen] = useState(false);
+  const [qualityModalOpen, setQualityModalOpen] = useState(false);
+
+  // Side workspace: handwritten scratchpad (Apple Pencil / mouse) or AI tutor
+  const [rightPane, setRightPane] = useState<"none" | "stylus" | "ai">(() =>
     typeof window !== "undefined" && window.innerWidth >= 1280 && (track === "math" || track === "953")
       ? "stylus"
       : "none"
@@ -445,6 +461,13 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
   const displayStem = q?.stem || "";
   const displayStemIsHtml = Boolean(q?.stemIsHtml);
   const displayOptions = q?.options || null;
+  const optionKeys = displayOptions ? Object.keys(displayOptions) : [];
+  const optionHint =
+    optionKeys.length === 0
+      ? ""
+      : optionKeys.every((key) => /^[A-Z]$/.test(key))
+        ? `${optionKeys[0]}–${optionKeys[optionKeys.length - 1]}`
+        : `1–${optionKeys.length}`;
   const displayOptionsAreHtml = Boolean(q?.optionsAreHtml);
   const displayAnswer = q?.answer || null;
   const displayAnswerIsHtml = Boolean(q?.answerIsHtml);
@@ -897,6 +920,21 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
         setRightPane((p) => (p === "stylus" ? "none" : "stylus"));
         return;
       }
+      if (e.key.toLowerCase() === "i") {
+        e.preventDefault();
+        setRightPane((p) => (p === "ai" ? "none" : "ai"));
+        return;
+      }
+      if (e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setHandbookDrawerOpen((v) => !v);
+        return;
+      }
+      if (e.key.toLowerCase() === "b" && !displayOptions?.B) {
+        e.preventDefault();
+        setBlindMode((v) => !v);
+        return;
+      }
       if (e.key === " ") {
         if ((e.target as HTMLElement | null)?.closest("button, [role=button], a, input, textarea")) return;
         e.preventDefault();
@@ -1131,6 +1169,9 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
         submittingPaper={submittingPaper}
         hasPaperResult={Boolean(paperResult)}
         rightPane={rightPane}
+        blindMode={blindMode}
+        handbookOpen={handbookDrawerOpen}
+        aiConfigured={aiConfigured}
         onExit={onExit}
         onFinishSprint={() => setSprintFinished(true)}
         onToggleFlag={toggleCurrentFlag}
@@ -1141,6 +1182,8 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
         onToggleTimer={() => setTimerPaused((p) => !p)}
         onOpenSheet={() => setSheetOpen(true)}
         onOpenPrint={onOpenPrint}
+        onToggleBlindMode={() => setBlindMode((v) => !v)}
+        onToggleHandbook={() => setHandbookDrawerOpen((v) => !v)}
         onToggleRightPane={(pane) => setRightPane((p) => (p === pane ? "none" : pane))}
       />
 
@@ -1216,12 +1259,26 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
                     <span className="font-medium text-[var(--text-primary)]">{q.typeLabel}</span>
-                    <span className="text-[var(--text-muted)]">·</span>
-                    <span>{q.kpName}</span>
-                    {q.year && (
+                    {blindMode && !isRevealed ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full qd-badge-accent">
+                        <EyeOff className="w-3 h-3" /> 防剧透盲刷中（作答/看解析后显示出处）
+                      </span>
+                    ) : (
                       <>
+                        {q.subLabel && (
+                          <>
+                            <span className="text-[var(--text-muted)]">·</span>
+                            <span>{q.subLabel}</span>
+                          </>
+                        )}
                         <span className="text-[var(--text-muted)]">·</span>
-                        <span className="font-mono-num text-[var(--text-muted)]">{q.year}</span>
+                        <span>{q.kpName}</span>
+                        {q.year && (
+                          <>
+                            <span className="text-[var(--text-muted)]">·</span>
+                            <span className="font-mono-num text-[var(--text-muted)]">{q.year}</span>
+                          </>
+                        )}
                       </>
                     )}
                   </div>
@@ -1323,6 +1380,15 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
                         </button>
                       </Tooltip>
                     )}
+                    <Tooltip title="题目质检与勘误报障">
+                      <button
+                        type="button"
+                        onClick={() => setQualityModalOpen(true)}
+                        className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--seal-red)] hover:bg-[var(--bg-subtle)] bg-transparent border-0 cursor-pointer"
+                      >
+                        <ShieldAlert className="w-3.5 h-3.5" />
+                      </button>
+                    </Tooltip>
                     <Tooltip title="钉到背记手册">
                       <button
                         type="button"
@@ -1509,7 +1575,8 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
               </button>
 
               <span className="hidden sm:inline text-[11px] text-[var(--text-muted)]">
-                快捷键：A–D 选择 · Enter 提交/下一题 · 空格 暂停计时 · P 草稿纸
+                {optionKeys.length > 0 ? `快捷键：${optionHint} 选择 · ` : "快捷键："}
+                Enter 提交/下一题 · 空格 暂停 · P 草稿 · I AI · F 手册
               </span>
 
               <button
@@ -1525,7 +1592,7 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
           )}
         </div>
 
-        {/* Right Split Pane (Desktop / iPad Landscape): Stylus Scratchpad */}
+        {/* Right Split Pane (Desktop / iPad Landscape): Stylus Scratchpad / AI Tutor */}
         {rightPane !== "none" && currentQid && (
           <aside className="hidden lg:flex w-[420px] xl:w-[460px] border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] flex-col shrink-0">
             <Suspense
@@ -1536,8 +1603,31 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
               }
             >
               <div className="flex flex-col h-full">
-                <div className="h-11 px-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">手写演草纸</span>
+                <div className="h-11 px-3 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0 bg-[var(--bg-surface)]">
+                  <div className="inline-flex items-center gap-1 bg-[var(--bg-subtle)] p-0.5 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setRightPane("stylus")}
+                      className={`h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 border-0 cursor-pointer transition-colors ${
+                        rightPane === "stylus"
+                          ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs"
+                          : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <PenTool className="w-3.5 h-3.5" /> 演草纸
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRightPane("ai")}
+                      className={`h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 border-0 cursor-pointer transition-colors ${
+                        rightPane === "ai"
+                          ? "bg-[var(--bg-surface)] text-[var(--accent)] shadow-2xs"
+                          : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" /> AI 助教
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setRightPane("none")}
@@ -1547,13 +1637,25 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
                   </button>
                 </div>
                 <div className="flex-1 min-h-0">
-                  <StylusCanvas
-                    ref={stylusRef}
-                    track={track}
-                    questionId={currentQid}
-                    stemStrokes={stemStrokes}
-                    onStemStrokesLoaded={setStemStrokes}
-                  />
+                  {rightPane === "stylus" ? (
+                    <StylusCanvas
+                      ref={stylusRef}
+                      track={track}
+                      questionId={currentQid}
+                      stemStrokes={stemStrokes}
+                      onStemStrokesLoaded={setStemStrokes}
+                      aiConfigured={aiConfigured}
+                    />
+                  ) : (
+                    <AiTutorPane
+                      track={track}
+                      questionId={currentQid}
+                      aiConfigured={aiConfigured}
+                      blindMode={blindMode && !isRevealed}
+                      userAnswer={currentAnswer || currentSub?.picked || ""}
+                      onOpenSettings={onOpenSettings}
+                    />
+                  )}
                 </div>
               </div>
             </Suspense>
@@ -1561,7 +1663,7 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
         )}
       </div>
 
-      {/* Mobile / iPad Portrait Drawer for Stylus */}
+      {/* Mobile / iPad Portrait Drawer for Stylus & AI Tutor */}
       <Drawer
         open={rightPane !== "none" && typeof window !== "undefined" && window.innerWidth < 1024}
         onClose={() => setRightPane("none")}
@@ -1577,10 +1679,33 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
             </div>
           }
         >
-          {currentQid && rightPane === "stylus" && (
+          {currentQid && rightPane !== "none" && (
             <div className="flex flex-col h-full">
               <div className="h-11 px-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
-                <span className="text-xs font-semibold text-[var(--text-primary)]">Apple Pencil 演草纸</span>
+                <div className="inline-flex items-center gap-1 bg-[var(--bg-subtle)] p-0.5 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => setRightPane("stylus")}
+                    className={`h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1 border-0 cursor-pointer ${
+                      rightPane === "stylus"
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                        : "bg-transparent text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    <PenTool className="w-3.5 h-3.5" /> 演草纸
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRightPane("ai")}
+                    className={`h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1 border-0 cursor-pointer ${
+                      rightPane === "ai"
+                        ? "bg-[var(--bg-surface)] text-[var(--accent)]"
+                        : "bg-transparent text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" /> AI 助教
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => setRightPane("none")}
@@ -1590,18 +1715,50 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
                 </button>
               </div>
               <div className="flex-1 min-h-0">
-                <StylusCanvas
-                  ref={stylusRef}
-                  track={track}
-                  questionId={currentQid}
-                  stemStrokes={stemStrokes}
-                  onStemStrokesLoaded={setStemStrokes}
-                />
+                {rightPane === "stylus" ? (
+                  <StylusCanvas
+                    ref={stylusRef}
+                    track={track}
+                    questionId={currentQid}
+                    stemStrokes={stemStrokes}
+                    onStemStrokesLoaded={setStemStrokes}
+                    aiConfigured={aiConfigured}
+                  />
+                ) : (
+                  <AiTutorPane
+                    track={track}
+                    questionId={currentQid}
+                    aiConfigured={aiConfigured}
+                    blindMode={blindMode && !isRevealed}
+                    userAnswer={currentAnswer || currentSub?.picked || ""}
+                    onOpenSettings={onOpenSettings}
+                  />
+                )}
               </div>
             </div>
           )}
         </Suspense>
       </Drawer>
+
+      <HandbookQuickDrawer
+        open={handbookDrawerOpen}
+        track={track}
+        subjectCode={q?.subjectCode}
+        kpName={blindMode && !isRevealed ? undefined : q?.kpName}
+        handbookMatches={blindMode && !isRevealed ? undefined : currentEnv?.handbookMatches}
+        onClose={() => setHandbookDrawerOpen(false)}
+      />
+
+      {currentQid && (
+        <QualityReportModal
+          open={qualityModalOpen}
+          track={track}
+          questionId={currentQid}
+          aiConfigured={aiConfigured}
+          onClose={() => setQualityModalOpen(false)}
+          onSubmitted={onProgressMutated}
+        />
+      )}
       </EnglishLookupProvider>
 
       <PracticeModals

@@ -10,17 +10,21 @@ import {
   History,
   PenTool,
   Redo2,
+  Sparkles,
   Trash2,
   Undo2,
+  X,
 } from "lucide-react";
 import { api } from "../api/client";
 import type {
+  AiInkGradeResult,
   ErrorType,
   InkPoint,
   InkSnapshotRecord,
   InkStroke,
   TrackId,
 } from "../types";
+import { RichContent } from "./RichContent";
 import { drawStroke } from "./StemInkOverlay";
 
 export interface StylusCanvasHandle {
@@ -39,6 +43,7 @@ interface StylusCanvasProps {
   questionId: string;
   stemStrokes?: InkStroke[];
   onStemStrokesLoaded?: (strokes: InkStroke[]) => void;
+  aiConfigured?: boolean;
 }
 
 const PEN_COLORS = [
@@ -90,6 +95,7 @@ export const StylusCanvas = React.forwardRef<StylusCanvasHandle, StylusCanvasPro
       questionId,
       stemStrokes = [],
       onStemStrokesLoaded,
+      aiConfigured = false,
     },
     ref
   ) => {
@@ -110,12 +116,18 @@ export const StylusCanvas = React.forwardRef<StylusCanvasHandle, StylusCanvasPro
     const [saving, setSaving] = useState(false);
     const [savedAt, setSavedAt] = useState<number | null>(null);
 
-    // Snapshot archive state
+    // Snapshot archive & AI red-pen grading state
     const [archiving, setArchiving] = useState(false);
     const [archiveModalOpen, setArchiveModalOpen] = useState(false);
     const [archiveReflection, setArchiveReflection] = useState("");
     const [questionSnapshots, setQuestionSnapshots] = useState<InkSnapshotRecord[]>([]);
     const [historyOpen, setHistoryOpen] = useState(false);
+    const [gradingInk, setGradingInk] = useState(false);
+    const [gradeResult, setGradeResult] = useState<AiInkGradeResult | null>(null);
+
+    useEffect(() => {
+      setGradeResult(null);
+    }, [track, questionId]);
 
     const activeStrokeRef = useRef<InkStroke | null>(null);
     const isDrawingRef = useRef(false);
@@ -497,6 +509,38 @@ export const StylusCanvas = React.forwardRef<StylusCanvasHandle, StylusCanvasPro
       scheduleSave(strokes, stemStrokes, paperStyle, nextH);
     };
 
+    const handleGradeInkWithAi = async () => {
+      if (!strokesRef.current.length) {
+        message.info("请先在演草纸上写下演算过程，再请 AI 红笔批改");
+        return;
+      }
+      const dataUrl = exportPngDataUrl();
+      if (!dataUrl) return;
+      setGradingInk(true);
+      try {
+        const res = await api.gradeInkWithAi({
+          track,
+          questionId,
+          imageDataUrl: dataUrl,
+          strokes: strokesRef.current,
+          stemStrokes,
+          paperStyle,
+          canvasHeight,
+          stageLabel: "AI 红笔批改",
+        });
+        setGradeResult(res);
+        message.success(`批改完成（${res.score} 分），已同步归档至手稿档案`);
+        api
+          .listInkSnapshots({ track, questionId, limit: 10 })
+          .then((r) => setQuestionSnapshots(r.items || []))
+          .catch(() => {});
+      } catch (err) {
+        message.error(err instanceof Error ? err.message : "AI 红笔批改失败");
+      } finally {
+        setGradingInk(false);
+      }
+    };
+
     const handleConfirmManualArchive = async () => {
       if (!strokesRef.current.length) {
         message.info("草稿区为空，先写下推导步骤再存稿");
@@ -715,18 +759,87 @@ export const StylusCanvas = React.forwardRef<StylusCanvasHandle, StylusCanvasPro
           </div>
         </div>
 
-        {/* Bottom Action Bar for Draft Archiving */}
-        <div className="px-3 py-2.5 bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-1.5 shrink-0">
-          <Tooltip title="保存当前手稿快照与卡点笔记，归档到手稿档案以便长期复盘">
-            <button
-              type="button"
-              disabled={archiving || strokes.length === 0}
-              onClick={() => setArchiveModalOpen(true)}
-              className="qd-btn-ghost px-2.5 py-1.5 text-xs"
-            >
-              <Archive className="w-3.5 h-3.5" /> 存稿
-            </button>
-          </Tooltip>
+        {/* AI Red-Pen Grading Result Card */}
+        {gradeResult && (
+          <div className="px-3 py-2.5 bg-[var(--bg-chrome)] border-t border-[var(--border-subtle)] max-h-56 overflow-y-auto space-y-2 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs">
+                <span
+                  className="font-semibold px-2 py-0.5 rounded-full"
+                  style={{
+                    background:
+                      gradeResult.verdict === "correct"
+                        ? "var(--semantic-ok-bg)"
+                        : gradeResult.verdict === "wrong"
+                          ? "var(--seal-red-bg)"
+                          : "var(--semantic-warn-bg)",
+                    color:
+                      gradeResult.verdict === "correct"
+                        ? "var(--semantic-ok)"
+                        : gradeResult.verdict === "wrong"
+                          ? "var(--seal-red)"
+                          : "var(--semantic-warn)",
+                  }}
+                >
+                  {gradeResult.verdict === "correct"
+                    ? "步骤严谨"
+                    : gradeResult.verdict === "wrong"
+                      ? "存在关键错误"
+                      : "部分得分"}
+                </span>
+                <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                  {gradeResult.score} / 100
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGradeResult(null)}
+                className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-transparent border-0 cursor-pointer"
+                title="收起批改"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {gradeResult.thinkingBottleneck && (
+              <div
+                className="text-xs px-2.5 py-1.5 rounded-md"
+                style={{ background: "var(--seal-red-bg)", color: "var(--text-primary)" }}
+              >
+                <strong style={{ color: "var(--seal-red)" }}>红笔卡点：</strong>
+                {gradeResult.thinkingBottleneck}
+              </div>
+            )}
+            <RichContent content={gradeResult.feedbackMd} compact />
+          </div>
+        )}
+
+        {/* Bottom Action Bar for Draft Archiving & AI Red-Pen Grading */}
+        <div className="px-3 py-2.5 bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5">
+            <Tooltip title="保存当前手稿快照与卡点笔记，归档到手稿档案以便长期复盘">
+              <button
+                type="button"
+                disabled={archiving || strokes.length === 0}
+                onClick={() => setArchiveModalOpen(true)}
+                className="qd-btn-ghost px-2.5 py-1.5 text-xs"
+              >
+                <Archive className="w-3.5 h-3.5" /> 存稿
+              </button>
+            </Tooltip>
+            {aiConfigured && (
+              <Tooltip title="使用视觉模型逐步骤红笔查错，并自动写入手稿档案">
+                <button
+                  type="button"
+                  disabled={gradingInk || strokes.length === 0}
+                  onClick={handleGradeInkWithAi}
+                  className="h-8 px-2.5 rounded-lg text-xs font-medium border border-[var(--seal-red)]/35 bg-[var(--seal-red-bg)] text-[var(--seal-red)] hover:opacity-90 cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-40"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {gradingInk ? "红笔批改中..." : "AI 红笔批改"}
+                </button>
+              </Tooltip>
+            )}
+          </div>
           {questionSnapshots.length > 0 && (
             <Tooltip title="查看本题已归档的历史手稿">
               <button
@@ -788,6 +901,14 @@ export const StylusCanvas = React.forwardRef<StylusCanvasHandle, StylusCanvasPro
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2">
                     <span className="font-medium text-[var(--text-primary)]">{snap.stageLabel || "演草归档"}</span>
+                    {typeof snap.aiScore === "number" && (
+                      <span
+                        className="font-mono-num text-[11px] px-1.5 py-0.5 rounded font-medium"
+                        style={{ background: "var(--seal-red-bg)", color: "var(--seal-red)" }}
+                      >
+                        AI {snap.aiScore}分
+                      </span>
+                    )}
                   </div>
                   <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
                     {new Date(snap.createdAt).toLocaleString("zh-CN")}
@@ -797,6 +918,11 @@ export const StylusCanvas = React.forwardRef<StylusCanvasHandle, StylusCanvasPro
                   <div className="text-xs px-2.5 py-1.5 rounded bg-[var(--semantic-warn-bg)] text-[var(--text-primary)]">
                     <strong style={{ color: "var(--semantic-warn)" }}>思维卡点：</strong>
                     {snap.thinkingBottleneck}
+                  </div>
+                )}
+                {snap.aiFeedbackMd && (
+                  <div className="p-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                    <RichContent content={snap.aiFeedbackMd} compact />
                   </div>
                 )}
                 {snap.userReflection && (

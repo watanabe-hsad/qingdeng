@@ -1,20 +1,54 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Input, Modal, Popconfirm, Spin, Switch, message } from "antd";
 import {
+  CalendarClock,
+  CheckCircle2,
   Download,
   HardDriveDownload,
   KeyRound,
   LogOut,
   Monitor,
   Moon,
+  Sparkles,
   Sun,
   Trash2,
   User as UserIcon,
   UserPlus,
   Users,
+  Zap,
 } from "lucide-react";
 import { api } from "../api/client";
-import type { AdminUserItem, LegacySourceInfo } from "../types";
+import type { AdminUserItem, AiConfigPublic, LegacySourceInfo } from "../types";
+
+const AI_PRESETS = [
+  { label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat", visionModel: "" },
+  { label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", visionModel: "gpt-4o" },
+  {
+    label: "Gemini 兼容",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model: "gemini-2.5-flash",
+    visionModel: "gemini-2.5-flash",
+  },
+  { label: "硅基流动", baseUrl: "https://api.siliconflow.cn/v1", model: "Qwen/Qwen2.5-72B-Instruct", visionModel: "Qwen/Qwen2.5-VL-72B-Instruct" },
+  { label: "本地 Ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen2.5:14b", visionModel: "" },
+];
+
+function calcExamCapPreview(examDate: string): { days: number; capDays: number } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(examDate.trim())) return null;
+  const ms = new Date(`${examDate.trim()}T08:30:00`).getTime();
+  if (!Number.isFinite(ms)) return null;
+  const days = Math.ceil((ms - Date.now()) / (24 * 3600 * 1000));
+  if (days <= 0) return { days, capDays: 180 };
+  const capDays =
+    days <= 3
+      ? 1
+      : days <= 10
+        ? Math.max(1, Math.min(3, Math.floor(days * 0.35)))
+        : days <= 30
+          ? Math.max(2, Math.floor(days * 0.4))
+          : Math.max(5, Math.min(180, Math.floor(days * 0.55)));
+  return { days, capDays };
+}
 
 function formatAdminTime(ts: number | null): string {
   if (!ts) return "尚未刷题";
@@ -27,6 +61,7 @@ export type ThemeMode = "system" | "light" | "dark";
 interface SettingsPageProps {
   user: { id: number; name: string; isAdmin: boolean };
   show408Track: boolean;
+  examDate: string;
   requireAuth: boolean;
   themeMode: ThemeMode;
   onChangeTheme: (m: ThemeMode) => void;
@@ -37,6 +72,7 @@ interface SettingsPageProps {
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   user,
   show408Track,
+  examDate,
   requireAuth,
   themeMode,
   onChangeTheme,
@@ -47,11 +83,51 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [loading, setLoading] = useState(user.isAdmin);
   const [saving408, setSaving408] = useState(false);
   const [localShow408, setLocalShow408] = useState(show408Track);
+  const [localExamDate, setLocalExamDate] = useState(examDate || "");
+  const [savingExamDate, setSavingExamDate] = useState(false);
   const [importingFile, setImportingFile] = useState<string | null>(null);
+
+  // BYOK AI Configuration
+  const [aiMeta, setAiMeta] = useState<AiConfigPublic | null>(null);
+  const [aiForm, setAiForm] = useState({
+    enabled: false,
+    baseUrl: "",
+    apiKey: "",
+    model: "",
+    visionModel: "",
+  });
+  const [savingAi, setSavingAi] = useState(false);
+  const [testingAi, setTestingAi] = useState(false);
+  const [aiTestMsg, setAiTestMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setLocalShow408(show408Track);
   }, [show408Track]);
+
+  useEffect(() => {
+    setLocalExamDate(examDate || "");
+  }, [examDate]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getAiConfig()
+      .then((cfg) => {
+        if (cancelled) return;
+        setAiMeta(cfg);
+        setAiForm({
+          enabled: cfg.enabled,
+          baseUrl: cfg.baseUrl || "",
+          apiKey: "",
+          model: cfg.model || "",
+          visionModel: cfg.visionModel || "",
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Self password change modal
   const [ownPwdOpen, setOwnPwdOpen] = useState(false);
@@ -209,6 +285,68 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   };
 
+  const handleSaveExamDate = async (val?: string) => {
+    const target = (val !== undefined ? val : localExamDate).trim();
+    if (target && !/^\d{4}-\d{2}-\d{2}$/.test(target)) {
+      message.warning("日期格式须为 YYYY-MM-DD");
+      return;
+    }
+    setSavingExamDate(true);
+    try {
+      await api.saveUserPreferences({ examDate: target });
+      setLocalExamDate(target);
+      message.success(target ? `初试日期已设为 ${target}，FSRS 复习上限已按考期自动封顶` : "已清除初试日期封顶");
+      onSettingsUpdated();
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : "保存初试日期失败");
+    } finally {
+      setSavingExamDate(false);
+    }
+  };
+
+  const handleSaveAiConfig = async (clearKey = false) => {
+    setSavingAi(true);
+    setAiTestMsg(null);
+    try {
+      const res = await api.saveAiConfig({
+        enabled: aiForm.enabled,
+        baseUrl: aiForm.baseUrl,
+        apiKey: clearKey ? undefined : aiForm.apiKey || undefined,
+        clearApiKey: clearKey,
+        model: aiForm.model,
+        visionModel: aiForm.visionModel,
+      });
+      setAiMeta(res.config);
+      setAiForm((f) => ({ ...f, apiKey: "" }));
+      message.success(clearKey ? "已清除个人 API Key" : "AI 助教配置已保存");
+      onSettingsUpdated();
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : "保存 AI 配置失败");
+    } finally {
+      setSavingAi(false);
+    }
+  };
+
+  const handleTestAi = async () => {
+    setTestingAi(true);
+    setAiTestMsg(null);
+    try {
+      const res = await api.testAiConfig({
+        baseUrl: aiForm.baseUrl || undefined,
+        apiKey: aiForm.apiKey || undefined,
+        model: aiForm.model || undefined,
+      });
+      setAiTestMsg(`连通成功 · ${res.model} · ${res.latencyMs}ms`);
+      message.success(`模型连通成功（${res.latencyMs}ms）`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "连通测试失败";
+      setAiTestMsg(`连接失败：${msg}`);
+      message.error(msg);
+    } finally {
+      setTestingAi(false);
+    }
+  };
+
   const handleToggle408 = async (checked: boolean) => {
     setLocalShow408(checked);
     setSaving408(true);
@@ -254,11 +392,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)] m-0">设置</h1>
-          <p className="text-xs text-[var(--text-muted)] mt-0.5 m-0">
+          <h1 className="text-xl font-semibold tracking-wide text-[var(--text-primary)] font-editorial m-0">
+            设置
+          </h1>
+          <p className="text-xs text-[var(--text-muted)] mt-1 m-0">
             {user.isAdmin
-              ? "账号、科目范围与数据备份"
-              : "账号、科目范围、外观主题与个人学习数据备份"}
+              ? "账号、初试考期、AI 模型接入、科目范围与数据备份"
+              : "账号、初试考期、AI 模型接入、外观主题与学习数据备份"}
           </p>
         </div>
       </div>
@@ -306,6 +446,200 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
           </div>
           <Switch loading={saving408} checked={localShow408} onChange={handleToggle408} />
+        </div>
+
+        {/* Exam Date & Dynamic FSRS Interval Cap */}
+        <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+              <CalendarClock className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>目标初试日期（FSRS 考期倒推封顶）</span>
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)]">
+              {(() => {
+                const cap = calcExamCapPreview(localExamDate);
+                if (!cap) return "设置初试日期后，FSRS 会随临考自动收紧最大复习间隔，避免高价值错题被排到考后。";
+                return cap.days > 0
+                  ? `距初试还有 ${cap.days} 天，当前单题最大复习间隔已自动封顶为 ${cap.capDays} 天。`
+                  : "已到达或超过设定日期，间隔封顶自动解除。";
+              })()}
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <input
+              type="date"
+              value={localExamDate}
+              onChange={(e) => setLocalExamDate(e.target.value)}
+              className="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-mono-num text-[var(--text-primary)]"
+            />
+            <button
+              type="button"
+              disabled={savingExamDate}
+              onClick={() => handleSaveExamDate()}
+              className="qd-btn-primary h-8 px-3 text-xs"
+            >
+              保存
+            </button>
+            {localExamDate && (
+              <button
+                type="button"
+                disabled={savingExamDate}
+                onClick={() => handleSaveExamDate("")}
+                className="qd-btn-ghost h-8 px-2 text-xs"
+              >
+                清除
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Optional BYOK AI Configuration */}
+      <section className="qd-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg qd-badge-accent flex items-center justify-center">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-[var(--text-primary)] m-0">
+                  AI 助教、红笔演草批改与题目质检（自带接口）
+                </h2>
+                {aiMeta?.configured && (
+                  <span
+                    className="text-[10px] px-1.5 py-0.5 rounded-full font-medium"
+                    style={{ background: "var(--semantic-ok-bg)", color: "var(--semantic-ok)" }}
+                  >
+                    已就绪
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)] m-0 mt-0.5">
+                可选配置任意 OpenAI 兼容接口；关闭或未配置时静默隐藏。AI 仅做辅导、演草批改与勘误草拟，绝不自动篡改原题库。
+              </p>
+            </div>
+          </div>
+          <Switch
+            checked={aiForm.enabled}
+            onChange={(checked) => setAiForm((f) => ({ ...f, enabled: checked }))}
+          />
+        </div>
+
+        {/* Quick Presets */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] text-[var(--text-muted)] mr-1">常用预设：</span>
+          {AI_PRESETS.map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              onClick={() =>
+                setAiForm((f) => ({
+                  ...f,
+                  enabled: true,
+                  baseUrl: p.baseUrl,
+                  model: p.model,
+                  visionModel: p.visionModel || f.visionModel,
+                }))
+              }
+              className="h-6 px-2 rounded-md text-[11px] border border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent)] cursor-pointer transition-colors"
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs text-[var(--text-secondary)] mb-1">API Base URL</label>
+            <Input
+              value={aiForm.baseUrl}
+              onChange={(e) => setAiForm((f) => ({ ...f, baseUrl: e.target.value }))}
+              placeholder="例如：https://api.deepseek.com/v1"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-[var(--text-secondary)] mb-1">
+              API Key{" "}
+              {aiMeta?.apiKeyMasked && (
+                <span className="font-mono-num text-[10px] text-[var(--text-muted)]">
+                  （已存：{aiMeta.apiKeyMasked}，留空则保持不变）
+                </span>
+              )}
+            </label>
+            <Input.Password
+              value={aiForm.apiKey}
+              onChange={(e) => setAiForm((f) => ({ ...f, apiKey: e.target.value }))}
+              placeholder={aiMeta?.hasApiKey ? "留空保持当前 Key 不变" : "sk-..."}
+              autoComplete="off"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-[var(--text-secondary)] mb-1">对话 / 质检主模型</label>
+            <Input
+              value={aiForm.model}
+              onChange={(e) => setAiForm((f) => ({ ...f, model: e.target.value }))}
+              placeholder="例如：deepseek-chat / gpt-4o-mini / gemini-2.5-flash"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-[var(--text-secondary)] mb-1">
+              手写红笔批改视觉模型（选填，留空复用主模型）
+            </label>
+            <Input
+              value={aiForm.visionModel}
+              onChange={(e) => setAiForm((f) => ({ ...f, visionModel: e.target.value }))}
+              placeholder="例如：gpt-4o / gemini-2.5-flash / Qwen2.5-VL"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+          <div className="text-xs">
+            {aiTestMsg ? (
+              <span
+                className="inline-flex items-center gap-1"
+                style={{
+                  color: aiTestMsg.startsWith("连通成功") ? "var(--semantic-ok)" : "var(--semantic-err)",
+                }}
+              >
+                {aiTestMsg.startsWith("连通成功") && <CheckCircle2 className="w-3.5 h-3.5" />}
+                {aiTestMsg}
+              </span>
+            ) : (
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Key 仅保存在当前服务器 SQLite（按账号隔离），从不下发至前端明文。
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {aiMeta?.source === "user" && aiMeta.hasApiKey && (
+              <button
+                type="button"
+                disabled={savingAi}
+                onClick={() => handleSaveAiConfig(true)}
+                className="qd-btn-ghost h-8 px-2.5 text-xs text-[var(--semantic-err)]"
+              >
+                清除 Key
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={testingAi}
+              onClick={handleTestAi}
+              className="qd-btn-ghost h-8 px-3 text-xs"
+            >
+              <Zap className="w-3.5 h-3.5" /> {testingAi ? "测试中..." : "测试连通"}
+            </button>
+            <button
+              type="button"
+              disabled={savingAi}
+              onClick={() => handleSaveAiConfig(false)}
+              className="qd-btn-primary h-8 px-4 text-xs"
+            >
+              {savingAi ? "保存中..." : "保存配置"}
+            </button>
+          </div>
         </div>
       </section>
 

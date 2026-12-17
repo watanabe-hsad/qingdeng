@@ -34,6 +34,12 @@ export const PORT = Number(process.env.PORT || 4090);
 export const REQUIRE_AUTH = String(process.env.REQUIRE_AUTH || "false").toLowerCase() === "true";
 export const ADMIN_USER = (process.env.ADMIN_USER || "admin").trim().slice(0, 32) || "admin";
 export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
+
+// Optional global OpenAI-compatible AI defaults (can be overridden per user in Settings)
+export const ENV_AI_BASE_URL = (process.env.AI_BASE_URL || "").trim();
+export const ENV_AI_API_KEY = (process.env.AI_API_KEY || "").trim();
+export const ENV_AI_MODEL = (process.env.AI_MODEL || "").trim();
+export const ENV_AI_VISION_MODEL = (process.env.AI_VISION_MODEL || "").trim();
 export type TrackId = "953" | "math" | "en" | "pol" | "cs";
 
 export interface TrackConfig {

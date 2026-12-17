@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   Clock,
+  FolderHeart,
   ListFilter,
   Play,
   Printer,
@@ -15,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api/client";
+import { CollectionsDrawer } from "../components/CollectionsDrawer";
 import { CopyButton } from "../components/CopyButton";
 import { formatQuestionForCopy } from "../utils/copyExport";
 
@@ -152,6 +154,7 @@ export const BankPage: React.FC<BankPageProps> = ({
   const [sources, setSources] = useState<string[]>([]);
   const [total, setTotal] = useState(0);
   const [backfillOpen, setBackfillOpen] = useState(false);
+  const [collectionsOpen, setCollectionsOpen] = useState(false);
 
   const tree = progressData?.tree || [];
 
@@ -760,6 +763,15 @@ export const BankPage: React.FC<BankPageProps> = ({
               <BarChart3 className="w-3.5 h-3.5" /> 刷题进度总览
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setCollectionsOpen(true)}
+            className="qd-btn-ghost h-8 px-2.5 text-xs"
+            title="管理自定义题单、生成分享口令或导入独立副本"
+          >
+            <FolderHeart className="w-3.5 h-3.5 text-[var(--accent)]" /> 题单与分享
+          </button>
 
           {viewMode === "browse" && (
             <>
@@ -1382,6 +1394,15 @@ export const BankPage: React.FC<BankPageProps> = ({
           />
         </Suspense>
       )}
+      <CollectionsDrawer
+        open={collectionsOpen}
+        track={selectedTrack}
+        currentFilterIds={allIds}
+        currentFilterLabel={`${currentTrackName}${sourceNameFilter ? ` · ${sourceNameFilter}` : ""}${searchQuery ? ` · ${searchQuery}` : ""}`}
+        onClose={() => setCollectionsOpen(false)}
+        onLaunchPractice={onLaunchPractice}
+        onOpenPrint={onOpenPrint}
+      />
     </div>
   );
 };

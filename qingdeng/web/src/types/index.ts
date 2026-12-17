@@ -117,9 +117,126 @@ export interface BootstrapData {
   };
   preferences: {
     show408Track: boolean;
+    examDate: string;
   };
+  ai?: {
+    configured: boolean;
+    enabled: boolean;
+    source: "user" | "env" | "none";
+    model: string;
+    visionModel: string;
+  };
+  openIssueCount?: number;
   legacy: LegacySourceInfo;
   overview: OverviewData;
+}
+
+export interface AiConfigPublic {
+  configured: boolean;
+  enabled: boolean;
+  source: "user" | "env" | "none";
+  baseUrl: string;
+  model: string;
+  visionModel: string;
+  hasApiKey: boolean;
+  apiKeyMasked: string;
+  hasEnvFallback: boolean;
+}
+
+export interface AiInkGradeResult {
+  ok: boolean;
+  snapshotId: number;
+  model: string;
+  verdict: "correct" | "partial" | "wrong";
+  score: number;
+  thinkingBottleneck: string;
+  stepAnnotations: Array<{
+    step: string;
+    status: "ok" | "warn" | "error";
+    comment: string;
+  }>;
+  feedbackMd: string;
+  createdAt: number;
+}
+
+export interface AiAuditResult {
+  hasIssue: boolean;
+  severity: "none" | "minor" | "major";
+  issueType: string;
+  summary: string;
+  explanation: string;
+  suggestedPatch: Record<string, string | boolean>;
+}
+
+export interface QuestionIssueRecord {
+  id: number;
+  userId: number;
+  reporterName: string;
+  track: TrackId;
+  questionId: string;
+  stemPreview: string;
+  kpName: string;
+  typeLabel: string;
+  year: number | null;
+  issueType: string;
+  description: string;
+  aiAudit: AiAuditResult | null;
+  suggestedPatch: Record<string, unknown> | null;
+  status: "open" | "resolved" | "ignored";
+  reviewerNote: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TimeBreakdown {
+  totalSamples: number;
+  overallAvgMs: number;
+  correctCount: number;
+  correctAvgMs: number;
+  wrongCount: number;
+  wrongAvgMs: number;
+  slowestWeakKps: Array<{
+    kpId: string;
+    kpName: string;
+    okAvgMs: number;
+    wrongAvgMs: number;
+    wrongCount: number;
+  }>;
+}
+
+export interface YearTopicHeatmap {
+  years: number[];
+  topics: string[];
+  cells: Record<
+    string,
+    {
+      total: number;
+      practiced: number;
+      mastered: number;
+      forgot: number;
+      questionIds: string[];
+    }
+  >;
+}
+
+export interface QuestionCollection {
+  id: number;
+  name: string;
+  description: string;
+  shareCode: string;
+  count: number;
+  trackCounts: Record<string, number>;
+  createdAt: number;
+}
+
+export interface CollectionItemSummary {
+  track: TrackId;
+  questionId: string;
+  stemPreview: string;
+  kpName: string;
+  typeLabel: string;
+  year: number | null;
+  addedAt: number;
 }
 
 export interface TreeNode {
@@ -233,6 +350,7 @@ export interface QuestionSummary {
   typeLabel: string;
   year: number | null;
   paper: string | null;
+  subLabel?: string | null;
   isCore?: boolean;
   passageId?: string | null;
   hasAnswer: boolean;
@@ -283,6 +401,11 @@ export interface QuestionEnvelope {
   handbookMatches?: HandbookMatch[];
 }
 
+export interface PaperSection {
+  title: string;
+  questionIds: string[];
+}
+
 export interface PaperSummary {
   id: string;
   track: TrackId;
@@ -292,6 +415,7 @@ export interface PaperSummary {
   durationMin: number;
   questionCount: number;
   questionIds: string[];
+  sections?: PaperSection[];
   note?: string;
   isReview?: boolean;
   history: {
@@ -452,6 +576,9 @@ export interface InkSnapshotRecord {
   canvasHeight: number;
   isCorrect: boolean | null;
   errorType: ErrorType;
+  aiVerdict?: string;
+  aiScore?: number | null;
+  aiFeedbackMd?: string;
   thinkingBottleneck: string;
   userReflection: string;
   createdAt: number;
@@ -470,6 +597,7 @@ export interface PracticeLaunchConfig {
   startIndex?: number;
   realOnly?: boolean;
   skipHardProof?: boolean;
+  blindMode?: boolean;
 }
 
 export interface PrintJobConfig {
@@ -479,6 +607,7 @@ export interface PrintJobConfig {
   track?: TrackId;
   paperId?: string;
   questionIds?: string[];
+  sections?: PaperSection[];
   examMeta?: {
     durationMin?: number;
     totalScore?: number;

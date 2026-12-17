@@ -31,12 +31,15 @@ import {
   type RouteContext,
 } from "./http";
 import { computeUserOverview } from "./overview";
+import { getPublicAiConfig } from "./ai";
 import { handleEnglishRoutes } from "./vocab";
 import { handleAdminRoutes } from "./routes/admin";
 import { handleTrackRoutes } from "./routes/tracks";
 import { handlePracticeRoutes } from "./routes/practice";
 import { handlePaperRoutes } from "./routes/papers";
 import { handleMiscRoutes } from "./routes/misc";
+import { handleAiRoutes } from "./routes/ai";
+import { handleQualityRoutes } from "./routes/quality";
 
 // ---------------------------------------------------------------------------
 // Main HTTP Router
@@ -153,6 +156,14 @@ const server = Bun.serve({
         if (path === "/api/bootstrap" && method === "GET") {
           const legacy = user.isAdmin ? inspectLegacyProgress() : { available: false, files: [], progressDbRows: 0 };
           const overview = computeUserOverview(user.id);
+          const aiConfig = getPublicAiConfig(user.id);
+          const openIssuesRow = appDb
+            .query(
+              user.isAdmin
+                ? "SELECT COUNT(*) AS cnt FROM question_issues WHERE status = 'open'"
+                : "SELECT COUNT(*) AS cnt FROM question_issues WHERE status = 'open' AND user_id = ?"
+            )
+            .get(...(user.isAdmin ? [] : [user.id])) as { cnt: number } | null;
           return jsonRes({
             user: { id: user.id, name: user.name, isAdmin: user.isAdmin },
             requireAuth: REQUIRE_AUTH,
@@ -160,7 +171,16 @@ const server = Bun.serve({
             counts: getCatalogCounts(),
             preferences: {
               show408Track: user.show408Track,
+              examDate: user.examDate,
             },
+            ai: {
+              configured: aiConfig.configured,
+              enabled: aiConfig.enabled,
+              source: aiConfig.source,
+              model: aiConfig.model,
+              visionModel: aiConfig.visionModel,
+            },
+            openIssueCount: openIssuesRow?.cnt || 0,
             legacy,
             overview,
           });
@@ -180,6 +200,8 @@ const server = Bun.serve({
 
         const handlers = [
           handleAdminRoutes,
+          handleAiRoutes,
+          handleQualityRoutes,
           handleTrackRoutes,
           handlePracticeRoutes,
           handlePaperRoutes,

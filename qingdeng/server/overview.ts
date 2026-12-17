@@ -532,3 +532,149 @@ export function buildTrackProgress(userId: number, track: TrackId, examScope: "p
     byPaper,
   };
 }
+
+/**
+ * Computes deep track analytics insights:
+ *   1. Correct vs. Wrong/Hesitant timing breakdown (overall + slowest weak KPs)
+ *   2. Real-exam Year × Topic heatmap matrix with direct launchable questionIds
+ */
+export function buildTrackAnalyticsInsights(userId: number, track: TrackId) {
+  const cat = CATALOG[track];
+
+  // 1) Timing breakdown: ignore outliers (< 1s or > 45min)
+  const timeAgg = appDb
+    .query(
+      `SELECT
+         COUNT(*) AS total_cnt,
+         AVG(time_spent_ms) AS overall_avg,
+         SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS ok_cnt,
+         AVG(CASE WHEN is_correct = 1 THEN time_spent_ms END) AS ok_avg,
+         SUM(CASE WHEN is_correct = 0 OR self_rating IN ('forgot', 'learning') THEN 1 ELSE 0 END) AS wrong_cnt,
+         AVG(CASE WHEN is_correct = 0 OR self_rating IN ('forgot', 'learning') THEN time_spent_ms END) AS wrong_avg
+       FROM attempt_events
+       WHERE user_id = ? AND track = ? AND time_spent_ms >= 1000 AND time_spent_ms <= 2700000`
+    )
+    .get(userId, track) as {
+    total_cnt: number;
+    overall_avg: number | null;
+    ok_cnt: number | null;
+    ok_avg: number | null;
+    wrong_cnt: number | null;
+    wrong_avg: number | null;
+  };
+
+  const kpTimeRows = appDb
+    .query(
+      `SELECT kp_id, kp_name,
+         COUNT(*) AS cnt,
+         AVG(CASE WHEN is_correct = 1 THEN time_spent_ms END) AS ok_avg,
+         AVG(CASE WHEN is_correct = 0 OR self_rating IN ('forgot', 'learning') THEN time_spent_ms END) AS wrong_avg,
+         SUM(CASE WHEN is_correct = 0 OR self_rating IN ('forgot', 'learning') THEN 1 ELSE 0 END) AS wrong_cnt
+       FROM attempt_events
+       WHERE user_id = ? AND track = ? AND kp_id != '' AND time_spent_ms >= 1000 AND time_spent_ms <= 2700000
+       GROUP BY kp_id
+       HAVING wrong_cnt > 0
+       ORDER BY wrong_avg DESC, wrong_cnt DESC
+       LIMIT 8`
+    )
+    .all(userId, track) as Array<{
+    kp_id: string;
+    kp_name: string;
+    cnt: number;
+    ok_avg: number | null;
+    wrong_avg: number | null;
+    wrong_cnt: number;
+  }>;
+
+  // 2) Past-paper Year × Topic heatmap
+  const stRows = appDb
+    .query("SELECT question_id, mastery FROM question_state WHERE user_id = ? AND track = ?")
+    .all(userId, track) as Array<{ question_id: string; mastery: string }>;
+  const masteryMap = new Map(stRows.map((r) => [r.question_id, r.mastery]));
+
+  const yearSet = new Set<number>();
+  const topicTotals = new Map<string, number>();
+  const cellMap = new Map<
+    string,
+    { year: number; topic: string; total: number; practiced: number; mastered: number; forgot: number; questionIds: string[] }
+  >();
+
+  for (const q of cat.summaries) {
+    if (!isInExamScope(track, q, "primary")) continue;
+    if (!q.year || q.year < 1995 || q.year > 2030) continue;
+    // Use chapterName when informative, else subjectName / kpName
+    const topicRaw =
+      track === "math" || track === "953" || track === "cs"
+        ? (q.chapterName && q.chapterName !== "综合" ? q.chapterName : q.subjectName || q.kpName)
+        : q.subjectName || q.chapterName || q.typeLabel || q.kpName;
+    const topic = String(topicRaw || "其他")
+      .replace(/^第[一二三四五六七八九十\d]+[章讲节]\s*/, "")
+      .trim()
+      .slice(0, 18);
+    if (!topic) continue;
+
+    yearSet.add(q.year);
+    topicTotals.set(topic, (topicTotals.get(topic) || 0) + 1);
+    const key = `${topic}::${q.year}`;
+    let cell = cellMap.get(key);
+    if (!cell) {
+      cell = { year: q.year, topic, total: 0, practiced: 0, mastered: 0, forgot: 0, questionIds: [] };
+      cellMap.set(key, cell);
+    }
+    cell.total++;
+    cell.questionIds.push(q.id);
+    const m = masteryMap.get(q.id);
+    if (m && m !== "not_started") {
+      cell.practiced++;
+      if (m === "mastered") cell.mastered++;
+      else if (m === "forgot") cell.forgot++;
+    }
+  }
+
+  const years = [...yearSet].sort((a, b) => b - a).slice(0, 14).reverse();
+  const yearAllow = new Set(years);
+  const topics = [...topicTotals.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 14)
+    .map(([name]) => name);
+  const topicAllow = new Set(topics);
+
+  const cells: Record<
+    string,
+    { total: number; practiced: number; mastered: number; forgot: number; questionIds: string[] }
+  > = {};
+  for (const [k, v] of cellMap.entries()) {
+    if (yearAllow.has(v.year) && topicAllow.has(v.topic)) {
+      cells[k] = {
+        total: v.total,
+        practiced: v.practiced,
+        mastered: v.mastered,
+        forgot: v.forgot,
+        questionIds: v.questionIds.slice(0, 60),
+      };
+    }
+  }
+
+  return {
+    timeBreakdown: {
+      totalSamples: timeAgg?.total_cnt || 0,
+      overallAvgMs: Math.round(timeAgg?.overall_avg || 0),
+      correctCount: timeAgg?.ok_cnt || 0,
+      correctAvgMs: Math.round(timeAgg?.ok_avg || 0),
+      wrongCount: timeAgg?.wrong_cnt || 0,
+      wrongAvgMs: Math.round(timeAgg?.wrong_avg || 0),
+      slowestWeakKps: kpTimeRows.map((r) => ({
+        kpId: r.kp_id,
+        kpName: cat.kpNameMap.get(r.kp_id)?.name || r.kp_name || r.kp_id,
+        okAvgMs: Math.round(r.ok_avg || 0),
+        wrongAvgMs: Math.round(r.wrong_avg || 0),
+        wrongCount: r.wrong_cnt || 0,
+      })),
+    },
+    yearTopicHeatmap: {
+      years,
+      topics,
+      cells,
+    },
+  };
+}

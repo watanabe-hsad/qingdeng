@@ -2,7 +2,9 @@ import React from "react";
 import { Popconfirm, Tooltip } from "antd";
 import {
   ArrowLeft,
+  BookOpen,
   Clock,
+  EyeOff,
   Flag,
   LayoutGrid,
   Pause,
@@ -10,6 +12,7 @@ import {
   Play,
   Printer,
   RotateCcw,
+  Sparkles,
 } from "lucide-react";
 import type {
   PracticeLaunchConfig,
@@ -40,7 +43,10 @@ export interface PracticeTopBarProps {
   answeredCount: number;
   submittingPaper: boolean;
   hasPaperResult: boolean;
-  rightPane: "none" | "stylus";
+  rightPane: "none" | "stylus" | "ai";
+  blindMode: boolean;
+  handbookOpen: boolean;
+  aiConfigured?: boolean;
   timerPaused: boolean;
   timerHeld: boolean;
   onExit: () => void;
@@ -51,7 +57,9 @@ export interface PracticeTopBarProps {
   onToggleTimer: () => void;
   onOpenSheet: () => void;
   onOpenPrint: (job: PrintJobConfig) => void;
-  onToggleRightPane: (pane: "stylus") => void;
+  onToggleBlindMode: () => void;
+  onToggleHandbook: () => void;
+  onToggleRightPane: (pane: "stylus" | "ai") => void;
 }
 
 export const PracticeTopBar: React.FC<PracticeTopBarProps> = ({
@@ -75,6 +83,9 @@ export const PracticeTopBar: React.FC<PracticeTopBarProps> = ({
   submittingPaper,
   hasPaperResult,
   rightPane,
+  blindMode,
+  handbookOpen,
+  aiConfigured,
   onExit,
   onFinishSprint,
   onToggleFlag,
@@ -85,6 +96,8 @@ export const PracticeTopBar: React.FC<PracticeTopBarProps> = ({
   onToggleTimer,
   onOpenSheet,
   onOpenPrint,
+  onToggleBlindMode,
+  onToggleHandbook,
   onToggleRightPane,
 }) => {
   const activePaper = launch.paper || null;
@@ -103,7 +116,7 @@ export const PracticeTopBar: React.FC<PracticeTopBarProps> = ({
           </span>
         )}
         <span className="text-sm font-medium text-[var(--text-primary)] truncate">{launch.title}</span>
-        {recMeta?.deliveryStage && !sprintFinished && (
+        {recMeta?.deliveryStage && !sprintFinished && !blindMode && (
           <span className="hidden md:inline-block text-[11px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)] shrink-0">
             {STAGE_LABEL[recMeta.deliveryStage]}
           </span>
@@ -220,9 +233,11 @@ export const PracticeTopBar: React.FC<PracticeTopBarProps> = ({
                 track,
                 paperId: activePaper?.id,
                 questionIds: queue.slice(0, 80),
+                sections: isPaper ? activePaper?.sections : undefined,
                 examMeta: activePaper
                   ? {
                       durationMin: activePaper.durationMin,
+                      year: activePaper.year,
                     }
                   : undefined,
               })
@@ -235,7 +250,37 @@ export const PracticeTopBar: React.FC<PracticeTopBarProps> = ({
 
         <div className="h-4 w-px bg-[var(--border-subtle)] mx-0.5" />
 
-        <Tooltip title="手写演草纸（快捷键 P）">
+        <Tooltip title="防剧透盲刷：隐藏年份、来源与章节标签（快捷键 B）" placement="bottom" mouseEnterDelay={0.4} mouseLeaveDelay={0}>
+          <button
+            type="button"
+            onClick={onToggleBlindMode}
+            className={`h-8 px-2 rounded-lg text-xs font-medium inline-flex items-center gap-1 border cursor-pointer transition-colors ${
+              blindMode
+                ? "qd-badge-accent"
+                : "bg-transparent text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
+            }`}
+          >
+            <EyeOff className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">盲刷</span>
+          </button>
+        </Tooltip>
+
+        <Tooltip title="公式与知识手册速查抽屉（快捷键 F）" placement="bottom" mouseEnterDelay={0.4} mouseLeaveDelay={0}>
+          <button
+            type="button"
+            onClick={onToggleHandbook}
+            className={`h-8 px-2 rounded-lg text-xs font-medium inline-flex items-center gap-1 border cursor-pointer transition-colors ${
+              handbookOpen
+                ? "qd-badge-accent"
+                : "bg-transparent text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">手册</span>
+          </button>
+        </Tooltip>
+
+        <Tooltip title="手写演草纸（快捷键 P）" placement="bottom" mouseEnterDelay={0.4} mouseLeaveDelay={0}>
           <button
             type="button"
             onClick={() => onToggleRightPane("stylus")}
@@ -247,6 +292,26 @@ export const PracticeTopBar: React.FC<PracticeTopBarProps> = ({
           >
             <PenTool className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">草稿</span>
+          </button>
+        </Tooltip>
+
+        <Tooltip
+          title={aiConfigured ? "AI 助教侧栏（快捷键 I）" : "AI 助教（点击可前往设置配置）"}
+          placement="bottom"
+          mouseEnterDelay={0.4}
+          mouseLeaveDelay={0}
+        >
+          <button
+            type="button"
+            onClick={() => onToggleRightPane("ai")}
+            className={`h-8 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
+              rightPane === "ai"
+                ? "bg-[var(--accent)] text-[var(--accent-fg)] border-[var(--accent)]"
+                : "bg-transparent text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">AI</span>
           </button>
         </Tooltip>
 

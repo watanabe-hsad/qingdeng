@@ -232,6 +232,8 @@ export async function handleAdminRoutes(ctx: RouteContext): Promise<Response | n
       appDb.query("DELETE FROM ink_snapshots WHERE user_id = ?").run(targetId);
       appDb.query("DELETE FROM handbook_links WHERE user_id = ?").run(targetId);
       appDb.query("DELETE FROM english_vocab WHERE user_id = ?").run(targetId);
+      appDb.query("DELETE FROM user_ai_config WHERE user_id = ?").run(targetId);
+      appDb.query("DELETE FROM question_issues WHERE user_id = ?").run(targetId);
       appDb.query("DELETE FROM users WHERE id = ?").run(targetId);
     })();
     return jsonRes({ ok: true, deleted: target });
@@ -239,16 +241,27 @@ export async function handleAdminRoutes(ctx: RouteContext): Promise<Response | n
 
   // Per-user UI / track preferences
   if (path === "/api/user/preferences" && method === "PUT") {
-    const body = await readJson<{ show408Track?: boolean }>(req);
+    const body = await readJson<{ show408Track?: boolean; examDate?: string }>(req);
     if (typeof body.show408Track === "boolean") {
       appDb
         .query("UPDATE users SET show_408_track = ? WHERE id = ?")
         .run(body.show408Track ? 1 : 0, user.id);
     }
+    if (typeof body.examDate === "string") {
+      const cleanDate = body.examDate.trim();
+      if (cleanDate !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+        return errRes("初试日期格式须为 YYYY-MM-DD", 400);
+      }
+      appDb.query("UPDATE users SET exam_date = ? WHERE id = ?").run(cleanDate, user.id);
+    }
     const updated = appDb
-      .query("SELECT show_408_track FROM users WHERE id = ?")
-      .get(user.id) as { show_408_track: number } | null;
-    return jsonRes({ ok: true, show408Track: updated?.show_408_track === 1 });
+      .query("SELECT show_408_track, exam_date FROM users WHERE id = ?")
+      .get(user.id) as { show_408_track: number; exam_date: string } | null;
+    return jsonRes({
+      ok: true,
+      show408Track: updated?.show_408_track === 1,
+      examDate: String(updated?.exam_date || ""),
+    });
   }
 
   return null;

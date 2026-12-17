@@ -134,11 +134,29 @@ export function masteryFromFsrs(stability: number, rating: FsrsRating): MasteryL
   return "forgot";
 }
 
+export function computeExamIntervalCap(
+  examDate?: string | null,
+  now = Date.now()
+): { maxDays: number; daysUntilExam: number | null } {
+  const raw = String(examDate || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return { maxDays: 180, daysUntilExam: null };
+  }
+  const examMs = new Date(`${raw}T08:30:00`).getTime();
+  if (!Number.isFinite(examMs)) return { maxDays: 180, daysUntilExam: null };
+  const daysUntilExam = Math.ceil((examMs - now) / DAY_MS);
+  if (daysUntilExam <= 0) return { maxDays: 180, daysUntilExam };
+  if (daysUntilExam <= 3) return { maxDays: 1, daysUntilExam };
+  if (daysUntilExam <= 10) return { maxDays: Math.max(1, Math.min(3, Math.floor(daysUntilExam * 0.35))), daysUntilExam };
+  if (daysUntilExam <= 30) return { maxDays: Math.max(2, Math.floor(daysUntilExam * 0.4)), daysUntilExam };
+  return { maxDays: Math.max(5, Math.min(180, Math.floor(daysUntilExam * 0.55))), daysUntilExam };
+}
+
 export function scheduleFsrs(
   prev: FsrsCardState,
   rating: FsrsRating,
   now = Date.now(),
-  opts?: { errorType?: ErrorType }
+  opts?: { errorType?: ErrorType; examDate?: string | null }
 ): FsrsScheduleResult {
   const isNew = prev.reps <= 0 || prev.stability <= 0;
   let stability: number;
@@ -188,6 +206,9 @@ export function scheduleFsrs(
   } else {
     intervalDays = intervalForRetention(stability, DESIRED_RETENTION);
   }
+
+  const cap = computeExamIntervalCap(opts?.examDate, now);
+  intervalDays = Math.max(1, Math.min(intervalDays, cap.maxDays));
 
   const dueAt = now + intervalDays * DAY_MS;
   const box = boxFromStability(stability, lapses, rating);
@@ -266,13 +287,15 @@ export function applyAnswerSrs(
 
 export function applyManualMastery(
   mastery: MasteryLabel | number,
-  now = Date.now()
+  now = Date.now(),
+  examDate?: string | null
 ): { box: number; dueAt: number | null; mastery: MasteryLabel; stability: number; difficulty: number } {
+  const cap = computeExamIntervalCap(examDate, now).maxDays;
   if (mastery === "mastered" || mastery === 1) {
-    return { box: 5, dueAt: now + 21 * DAY_MS, mastery: "mastered", stability: 21, difficulty: 4 };
+    return { box: 5, dueAt: now + Math.min(21, cap) * DAY_MS, mastery: "mastered", stability: 21, difficulty: 4 };
   }
   if (mastery === "learning" || mastery === 2) {
-    return { box: 2, dueAt: now + 3 * DAY_MS, mastery: "learning", stability: 3, difficulty: 6 };
+    return { box: 2, dueAt: now + Math.min(3, cap) * DAY_MS, mastery: "learning", stability: 3, difficulty: 6 };
   }
   if (mastery === "forgot" || mastery === 3) {
     return { box: 1, dueAt: now, mastery: "forgot", stability: 0.8, difficulty: 7.5 };

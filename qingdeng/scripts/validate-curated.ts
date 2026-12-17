@@ -140,5 +140,60 @@ for (const b of getMergedHandbookBooks()) {
   console.log(`  ${b.id.padEnd(6)} | ${b.name} | chapters=${b.chapters.length} items=${count}`);
 }
 
+console.log("\n=== 4. DEEP QUALITY DIAGNOSTICS (ADVISORY) ===");
+const verboseDeep = process.argv.includes("--deep");
+for (const t of ["953", "math", "en", "pol", "cs"] as TrackId[]) {
+  let unbalancedLatex = 0;
+  let brokenImages = 0;
+  let veryShortAnalysis = 0;
+  let duplicateStems = 0;
+  const stemSeen = new Map<string, string>();
+  const deepSamples: string[] = [];
+
+  for (const s of CATALOG[t].summaries) {
+    const d = getEffectiveQuestionDetail(t, s.id);
+    if (!d) continue;
+    const stemClean = String(d.stem || "").replace(/<[^>]+>/g, "").replace(/\s+/g, "").trim();
+    const ansClean = String(d.answer || "").replace(/<[^>]+>/g, "").trim();
+    const anaClean = String(d.analysis || "").replace(/<[^>]+>/g, "").trim();
+
+    if (t !== "en") {
+      for (const [label, txt] of [
+        ["stem", d.stem],
+        ["analysis", d.analysis],
+      ] as const) {
+        if (typeof txt === "string" && txt.includes("$") && !checkBalancedLatex(txt)) {
+          unbalancedLatex++;
+          if (deepSamples.length < 8) deepSamples.push(`${d.id}.${label}: unbalanced LaTeX`);
+          break;
+        }
+      }
+    }
+    if (/(?:src=["']\s*["']|asset:\/\/sha256\/)/.test(`${d.stem || ""} ${d.analysis || ""}`)) {
+      brokenImages++;
+      if (deepSamples.length < 8) deepSamples.push(`${d.id}: unresolved image src`);
+    }
+    if (d.kind === "subjective" && anaClean.length > 0 && anaClean.length < 12 && ansClean.length < 12) {
+      veryShortAnalysis++;
+    }
+    if (stemClean.length >= 24) {
+      const prev = stemSeen.get(stemClean);
+      if (prev) {
+        duplicateStems++;
+        if (verboseDeep && deepSamples.length < 12) deepSamples.push(`${d.id} dup-of ${prev}`);
+      } else {
+        stemSeen.set(stemClean, d.id);
+      }
+    }
+  }
+  console.log(
+    `  ${t.padEnd(4)}:`,
+    JSON.stringify({ unbalancedLatex, brokenImages, veryShortAnalysis, duplicateStems })
+  );
+  if (verboseDeep) {
+    for (const line of deepSamples) console.log(`         - ${line}`);
+  }
+}
+
 console.log(`\nValidation complete: errors=${errors}, warnings=${warnings}`);
 if (errors > 0) process.exit(1);

@@ -2,20 +2,21 @@
 
 本目录为 **青灯** 的完整前后端开源代码（Bun + `bun:sqlite` WAL + React 19 + Tailwind CSS v4 + Ant Design 5）。返回仓库总览请看 [`../README.md`](../README.md)。
 
-> 想直接体验 **五科 19,296 题 + 216 套计时卷 + 7 本精校背记手册 + 103 张重绘高清图 + 1.9 GB 完整数学图库** 的作者自建线上私服（`https://qingdeng.hsad.xyz`），直接联系 **QQ `2951318190`** 开号。
+> 如需体验包含完整五科题库（19,296 题、216 套卷、7 本背记手册及 1.9 GB 本地数学图池）的线上实例（`https://qingdeng.hsad.xyz`），可联系 **QQ `2951318190`**。
 
 ---
 
 ## 核心模块
 
-- **题库浏览（`BankPage`）**：多科目知识树、题型/来源/年份/掌握度多维筛选，毫秒级本地检索。
-- **专精刷题（`PracticeWorkspace` + `StylusCanvas`）**：分屏作答、有效作答自动停表（看解析/切页/空格暂停不计入）、Apple Pencil / 鼠标压感点阵演草纸、自动按题存笔迹、加长画布与手稿归档。
+- **题库浏览与自定义题单（`BankPage` + `CollectionsDrawer`）**：多科目知识树、题型/来源/年份/掌握度多维筛选，支持自定义题单、批量收入筛选结果、`QD-XXXX` 分享码与独立副本克隆。
+- **专精刷题（`PracticeWorkspace` + `StylusCanvas` + `HandbookQuickDrawer` + `AiTutorPane`）**：分屏作答、防剧透盲刷（快捷键 `B`）、手册/公式速查抽屉（快捷键 `F`）、有效作答自动停表、Apple Pencil / 鼠标压感演草纸、手稿归档，以及可选的流式 AI 助教（快捷键 `I`）与视觉红笔演草批改。
 - **套卷模考（`PapersPage` + `PaperBackfillModal`）**：整卷倒计时、答题卡、草稿恢复、交卷判分、纸笔作答后手动回录成绩。
-- **考场印刷（`PrintStudio`）**：套卷、错题或整本背记手册直出干净的黑白 A4 排版，浏览器打印即可存无水印 PDF。
-- **间隔复习（`server/srs.ts` + `server/adaptive.ts`）**：FSRS-5 记忆调度（`stability / difficulty / reps / lapses`）+ 知识点掌握度聚合 + 10/20/30/45 分钟三种策略限时冲刺。
+- **考场印刷（`PrintStudio`）**：套卷、自定义题单、错题或整本背记手册直出干净的黑白 A4 排版，浏览器打印即可存无水印 PDF。
+- **间隔复习（`server/srs.ts` + `server/adaptive.ts`）**：FSRS-5 记忆调度 + 目标初试日期动态封顶 + 知识点掌握度聚合 + 到期轻刷与 10/20/30/45 分钟限时冲刺。
+- **学情与质检台（`AnalyticsPage` + `QualityConsoleTab`）**：知识点矩阵、对错有效耗时拆维、历年真题「年份 × 考点」热力图、手稿红笔档案，以及题库勘误质检与 `data/curated/` 补丁导出。
 - **背记手册（`HandbookPage`）**：支持挖空默写、手工修订、新建卡片、关联错题与整本导出。
 - **英语精读与生词本（`server/english-dict.ts` + `VocabStudio`）**：离线词典点词查义、短语搭配识别与 FSRS 闪卡抽背。
-- **多账号与权限（`server/routes/admin.ts` + `SettingsPage`）**：Argon2id 口令哈希、HttpOnly Cookie 会话、防爆破限流、按账号开关 408 科目。
+- **多账号与权限（`server/routes/admin.ts` + `SettingsPage`）**：Argon2id 口令哈希、HttpOnly Cookie 会话、防爆破限流、按账号开关 408 科目与独立 AI 接口配置。
 
 ---
 
@@ -59,6 +60,7 @@ bun run typecheck
 | `REQUIRE_AUTH` | `false` | `false` 免登录直进默认管理员；生产公网部署务必设为 `true` |
 | `ADMIN_USER` | `admin` | 首次建库时创建的初始管理员用户名 |
 | `ADMIN_PASSWORD` | 随机 16 位 hex | 初始管理员密码；`REQUIRE_AUTH=true` 且未设置时启动日志会打印一次随机密码 |
+| `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` / `AI_VISION_MODEL` | 空（可选） | 全局默认 OpenAI 兼容接口配置；也可在「设置」页按账号自行配置，不配置则静默关闭 |
 
 ---
 

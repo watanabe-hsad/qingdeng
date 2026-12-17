@@ -3,7 +3,10 @@ import { message } from "antd";
 import {
   ArrowRight,
   BookOpen,
+  CalendarClock,
   Clock,
+  EyeOff,
+  Flame,
   Languages,
   Layers,
   PenTool,
@@ -70,7 +73,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 }) => {
   const [sprintMin, setSprintMin] = useState<number>(20);
   const [sprintMode, setSprintMode] = useState<"daily" | "weak" | "interleave">("daily");
+  const [blindStart, setBlindStart] = useState<boolean>(false);
   const [papers, setPapers] = useState<PaperSummary[]>([]);
+
+  const examDaysLeft = useMemo(() => {
+    const raw = bootstrap.preferences.examDate?.trim();
+    if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+    const ms = new Date(`${raw}T08:30:00`).getTime();
+    if (!Number.isFinite(ms)) return null;
+    return Math.ceil((ms - Date.now()) / (24 * 3600 * 1000));
+  }, [bootstrap.preferences.examDate]);
 
   useEffect(() => {
     let cancelled = false;
@@ -130,8 +142,33 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       mode: sprintMode,
       track: selectedTrack,
       timeBudgetMin: sprintMin,
-      title: `${activeTrackMeta?.shortName || selectedTrack} · ${sprintMin} 分钟${modeLabel}`,
+      blindMode: blindStart,
+      title: `${activeTrackMeta?.shortName || selectedTrack} · ${sprintMin} 分钟${modeLabel}${blindStart ? "（盲刷）" : ""}`,
     });
+  };
+
+  const handleQuickDueBatch = async (limit: number) => {
+    try {
+      const res = await api.getQuestions(selectedTrack, {
+        mastery: "due",
+        examScope: "primary",
+        page: 1,
+        pageSize: limit,
+      });
+      if (!res.items.length) {
+        message.info(`${activeTrackMeta?.shortName} 当前没有到期待复习题`);
+        return;
+      }
+      onLaunchPractice({
+        mode: "series",
+        track: selectedTrack,
+        blindMode: blindStart,
+        questionIds: res.items.map((x) => x.id),
+        title: `${activeTrackMeta?.shortName || selectedTrack} · 到期轻刷（${res.items.length} 题）`,
+      });
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : "加载到期复习队列失败");
+    }
   };
 
   const launchPaper = (paper: PaperSummary) => {
@@ -152,17 +189,32 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       track: paper.track,
       paperId: paper.id,
       questionIds: paper.questionIds,
+      sections: paper.sections,
       examMeta: { durationMin: paper.durationMin, year: paper.year },
     });
   };
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-7 py-6 space-y-6">
-      {/* Header & Track Selector */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
+      {/* Editorial Header & Track Selector */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)] m-0">首页</h1>
-          <p className="text-xs text-[var(--text-muted)] mt-0.5 m-0">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-xl font-semibold tracking-wide text-[var(--text-primary)] font-editorial m-0">
+              书斋工作台
+            </h1>
+            {examDaysLeft !== null && (
+              <button
+                type="button"
+                onClick={() => onNavigate("settings")}
+                className="inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full qd-badge-accent cursor-pointer font-medium"
+              >
+                <CalendarClock className="w-3 h-3" />
+                {examDaysLeft > 0 ? `距初试 ${examDaysLeft} 天 · FSRS 已封顶` : "初试进行中"}
+              </button>
+            )}
+          </div>
+          <p className="text-xs text-[var(--text-muted)] mt-1 m-0">
             西电 953 · 数学一 · 英语一 · 政治 · 精校题库、真题套卷与知识手册
           </p>
         </div>
@@ -228,7 +280,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
 
         <div className="qd-card p-4">
-          <div className="text-[11px] text-[var(--text-muted)]">{activeTrackMeta?.shortName} 到期待复习</div>
+          <div className="text-[11px] text-[var(--text-muted)] flex items-center justify-between">
+            <span>{activeTrackMeta?.shortName} 到期待复习</span>
+            {(activeStat?.dueCount || 0) > 0 && (
+              <span className="inline-flex items-center gap-1">
+                {[5, 10, 20].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => handleQuickDueBatch(n)}
+                    className="font-mono-num text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent)] cursor-pointer transition-colors"
+                    title={`轻量刷 ${n} 道到期题`}
+                  >
+                    {n}题
+                  </button>
+                ))}
+              </span>
+            )}
+          </div>
           <div className="mt-1.5 flex items-baseline gap-2">
             <span
               className="font-mono-num text-2xl font-semibold"
@@ -253,7 +322,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
 
         <div className="qd-card p-4">
-          <div className="text-[11px] text-[var(--text-muted)]">连续复习</div>
+          <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+            <Flame className="w-3.5 h-3.5" style={{ color: "var(--seal-red)" }} />
+            <span>连续复习</span>
+          </div>
           <div className="mt-1.5 flex items-baseline gap-2">
             <span className="font-mono-num text-2xl font-semibold text-[var(--text-primary)]">
               {overview.streakDays}
@@ -330,10 +402,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
-            <span className="text-[11px] text-[var(--text-muted)]">
-              当前科目：{activeTrackMeta?.name} · 按到期复习与薄弱考点配题，做多少算多少
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
+            <button
+              type="button"
+              onClick={() => setBlindStart((v) => !v)}
+              className={`h-8 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                blindStart
+                  ? "qd-badge-accent"
+                  : "border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+              }`}
+              title="防剧透盲刷：隐藏年份、来源与章节标签，锻炼考场真实题型识别"
+            >
+              <EyeOff className="w-3.5 h-3.5" />
+              <span>{blindStart ? "盲刷模式：开" : "防剧透盲刷"}</span>
+            </button>
             <button type="button" onClick={handleStartSprint} className="qd-btn-primary h-9 px-4 text-xs">
               开始 {sprintMin} 分钟刷题 <ArrowRight className="w-3.5 h-3.5" />
             </button>

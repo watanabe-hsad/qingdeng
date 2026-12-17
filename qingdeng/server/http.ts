@@ -8,6 +8,7 @@ export interface User {
   name: string;
   isAdmin: boolean;
   show408Track: boolean;
+  examDate: string;
 }
 
 export interface RouteContext {
@@ -71,13 +72,22 @@ export function clearLoginFail(key: string) {
 }
 
 export function getDefaultLocalUser(): User {
-  const r = appDb.query("SELECT id, name, is_admin, show_408_track FROM users ORDER BY id LIMIT 1").get() as {
+  const r = appDb
+    .query("SELECT id, name, is_admin, show_408_track, exam_date FROM users ORDER BY id LIMIT 1")
+    .get() as {
     id: number;
     name: string;
     is_admin: number;
     show_408_track: number;
+    exam_date: string;
   };
-  return { id: r.id, name: r.name, isAdmin: r.is_admin === 1, show408Track: r.show_408_track === 1 };
+  return {
+    id: r.id,
+    name: r.name,
+    isAdmin: r.is_admin === 1,
+    show408Track: r.show_408_track === 1,
+    examDate: String(r.exam_date || ""),
+  };
 }
 
 export function getRequestUser(req: Request): User | null {
@@ -85,7 +95,7 @@ export function getRequestUser(req: Request): User | null {
   if (token) {
     const row = appDb
       .query(
-        `SELECT u.id, u.name, u.is_admin, u.show_408_track, s.expires_at
+        `SELECT u.id, u.name, u.is_admin, u.show_408_track, u.exam_date, s.expires_at
          FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token = ?`
       )
@@ -94,10 +104,17 @@ export function getRequestUser(req: Request): User | null {
       name: string;
       is_admin: number;
       show_408_track: number;
+      exam_date: string;
       expires_at: number;
     } | null;
     if (row && row.expires_at > Date.now()) {
-      return { id: row.id, name: row.name, isAdmin: row.is_admin === 1, show408Track: row.show_408_track === 1 };
+      return {
+        id: row.id,
+        name: row.name,
+        isAdmin: row.is_admin === 1,
+        show408Track: row.show_408_track === 1,
+        examDate: String(row.exam_date || ""),
+      };
     }
   }
   if (!REQUIRE_AUTH) return getDefaultLocalUser();

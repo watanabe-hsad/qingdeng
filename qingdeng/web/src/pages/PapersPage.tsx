@@ -120,7 +120,7 @@ export const PapersPage: React.FC<PapersPageProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)] m-0">套卷题库</h1>
+          <h1 className="text-xl font-semibold tracking-wide text-[var(--text-primary)] font-editorial m-0">套卷题库</h1>
           <p className="text-xs text-[var(--text-muted)] mt-0.5 m-0">
             历年真题、期末试题与模拟押题整卷；支持在线计时模考、考场风 A4 PDF 导出与纸笔录分
           </p>
@@ -229,6 +229,7 @@ export const PapersPage: React.FC<PapersPageProps> = ({
                         track: p.track,
                         paperId: p.id,
                         questionIds: p.questionIds,
+                        sections: p.sections,
                         examMeta: {
                           durationMin: p.durationMin,
                           year: p.year,

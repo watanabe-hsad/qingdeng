@@ -207,7 +207,7 @@ export const HandbookPage: React.FC<HandbookPageProps> = ({
       {/* Header & Book Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)] m-0">背记手册</h1>
+          <h1 className="text-xl font-semibold tracking-wide text-[var(--text-primary)] font-editorial m-0">背记手册</h1>
           <p className="text-xs text-[var(--text-muted)] mt-0.5 m-0">
             覆盖 953（密码学/数据结构/计网）、数学一与公式默写、英语作文、考研政治 · 支持挖空默写、自定义卡片与 A4 打印
           </p>

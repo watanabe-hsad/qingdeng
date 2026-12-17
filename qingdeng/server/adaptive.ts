@@ -369,6 +369,11 @@ export function rebuildTrackKnowledgeMastery(userId: number, track: TrackId) {
   }
 }
 
+function getUserExamDate(userId: number): string {
+  const row = appDb.query("SELECT exam_date FROM users WHERE id = ?").get(userId) as { exam_date: string } | null;
+  return String(row?.exam_date || "");
+}
+
 export function recordAttempt(params: {
   userId: number;
   track: TrackId;
@@ -429,7 +434,8 @@ export function recordAttempt(params: {
       errorType,
       timeSpentMs,
     });
-    const res = scheduleFsrs(prevFsrs, rating, now, { errorType });
+    const examDate = getUserExamDate(userId);
+    const res = scheduleFsrs(prevFsrs, rating, now, { errorType, examDate });
     nextBox = res.box;
     nextDue = res.dueAt;
     nextMastery = res.mastery;
@@ -567,8 +573,9 @@ export function calibrateLastAttempt(params: {
   let difficulty = prevFsrs.difficulty;
   let intervalDays = 1;
 
+  const examDate = getUserExamDate(userId);
   if (errorType === "guessed") {
-    const res = scheduleFsrs(prevFsrs, 2, now, { errorType: "guessed" });
+    const res = scheduleFsrs(prevFsrs, 2, now, { errorType: "guessed", examDate });
     box = res.box;
     dueAt = res.dueAt;
     mastery = res.mastery;
@@ -576,7 +583,7 @@ export function calibrateLastAttempt(params: {
     difficulty = res.difficulty;
     intervalDays = res.intervalDays;
   } else if (masteryOverride) {
-    const m = applyManualMastery(masteryOverride, now);
+    const m = applyManualMastery(masteryOverride, now, examDate);
     box = m.box;
     dueAt = m.dueAt || now;
     mastery = m.mastery;
@@ -584,7 +591,7 @@ export function calibrateLastAttempt(params: {
     difficulty = m.difficulty;
     intervalDays = Math.max(1, Math.round((dueAt - now) / DAY_MS));
   } else if (errorType === "careless" || errorType === "calculation" || errorType === "concept" || errorType === "approach") {
-    const res = scheduleFsrs(prevFsrs, 1, now, { errorType });
+    const res = scheduleFsrs(prevFsrs, 1, now, { errorType, examDate });
     box = res.box;
     dueAt = res.dueAt;
     mastery = res.mastery;

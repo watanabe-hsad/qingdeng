@@ -28,18 +28,26 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onSuccess }) => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--bg-chrome)] px-4">
-      <form onSubmit={handleSubmit} className="qd-card w-full max-w-[360px] p-7 space-y-6">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center text-xs font-bold tracking-tight">
+    <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] px-4">
+      <form onSubmit={handleSubmit} className="qd-card w-full max-w-[380px] p-8 space-y-6">
+        <div className="space-y-2 pb-4 border-b border-[var(--border-subtle)]">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg qd-seal flex items-center justify-center text-sm font-bold font-editorial relative">
               青
+              <span
+                className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full border border-[var(--bg-surface)]"
+                style={{ backgroundColor: "var(--seal-red)" }}
+              />
             </div>
-            <h1 className="text-base font-semibold tracking-tight m-0 text-[var(--text-primary)]">青灯题库</h1>
+            <div>
+              <h1 className="text-lg font-semibold tracking-wide m-0 text-[var(--text-primary)] font-editorial">
+                青灯题库
+              </h1>
+              <p className="text-[11px] text-[var(--text-muted)] m-0">
+                西电 953 · 数学一 · 英语一 · 政治 精校题库与知识 Wiki
+              </p>
+            </div>
           </div>
-          <p className="text-xs text-[var(--text-muted)] m-0">
-            西电 953 · 数学一 · 英语一 · 政治 精校题库与知识 Wiki
-          </p>
         </div>
 
         <div className="space-y-3.5">

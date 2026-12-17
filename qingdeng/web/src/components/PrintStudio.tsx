@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Modal, Segmented, Spin, Switch, message } from "antd";
 import { Printer } from "lucide-react";
 import { api } from "../api/client";
-import type { HandbookBook, PrintJobConfig, QuestionDetail, TrackId } from "../types";
+import type { HandbookBook, PaperSection, PrintJobConfig, QuestionDetail, TrackId } from "../types";
 import { renderBankHtml, renderInlineMath, renderMarkdownMath } from "../utils/renderRich";
 
 interface PrintStudioProps {
@@ -13,39 +13,43 @@ interface PrintStudioProps {
 
 interface PrintSection {
   title: string;
-  subtitle: string;
-  pointsPerItem: number | null;
+  notice: string;
   items: Array<{ q: QuestionDetail; num: number }>;
 }
 
-const SUBJECT_CODES: Record<TrackId, { code: string; examLine: string; defaultDuration: number; defaultScore: number }> = {
+const SUBJECT_CODES: Record<TrackId, { code: string; school: string; subject: string; defaultDuration: number; defaultScore: number }> = {
   "953": {
     code: "953",
-    examLine: "西安电子科技大学硕士研究生招生考试模拟与真题卷",
+    school: "西安电子科技大学",
+    subject: "网络空间安全基础综合",
     defaultDuration: 180,
     defaultScore: 150,
   },
   math: {
     code: "301",
-    examLine: "全国硕士研究生招生考试 · 数学（一）",
+    school: "全国硕士研究生招生考试",
+    subject: "数学（一）",
     defaultDuration: 180,
     defaultScore: 150,
   },
   en: {
     code: "201",
-    examLine: "全国硕士研究生招生考试 · 英语（一）",
+    school: "全国硕士研究生招生考试",
+    subject: "英语（一）",
     defaultDuration: 180,
     defaultScore: 100,
   },
   pol: {
     code: "101",
-    examLine: "全国硕士研究生招生考试 · 思想政治理论",
+    school: "全国硕士研究生招生考试",
+    subject: "思想政治理论",
     defaultDuration: 180,
     defaultScore: 100,
   },
   cs: {
     code: "408",
-    examLine: "全国硕士研究生招生考试 · 计算机学科专业基础",
+    school: "全国硕士研究生招生考试",
+    subject: "计算机学科专业基础",
     defaultDuration: 180,
     defaultScore: 150,
   },
@@ -84,72 +88,64 @@ function optionsClassName(options: Record<string, string> | null): string {
   return `print-options ${long} ${short}`.trim();
 }
 
-function buildExamSections(
-  questions: QuestionDetail[]
-): PrintSection[] {
-  const singleChoiceItems: QuestionDetail[] = [];
-  const multiChoiceItems: QuestionDetail[] = [];
-  const fillJudgeItems: QuestionDetail[] = [];
-  const subjItems: QuestionDetail[] = [];
+const KIND_SECTION: Record<string, { title: string; notice: string }> = {
+  choice: { title: "单项选择题", notice: "每小题只有一个最符合题意的选项，请将所选项的字母填写在题后括号内。" },
+  multi: { title: "多项选择题", notice: "每小题至少有两个选项符合题意，多选、少选或错选均不得分。" },
+  fill: { title: "填空题", notice: "请将答案写在题中横线或答题纸的对应位置上。" },
+  judge: { title: "判断题", notice: "判断下列命题的正误，正确的打“√”，错误的打“×”。" },
+  subjective: { title: "解答题", notice: "解答应写出文字说明、证明过程或演算步骤。" },
+};
 
-  for (const q of questions) {
-    if (q.kind === "multi") multiChoiceItems.push(q);
-    else if (q.kind === "choice") singleChoiceItems.push(q);
-    else if (q.kind === "fill" || q.kind === "judge") fillJudgeItems.push(q);
-    else subjItems.push(q);
+function sectionNotice(kind: string | undefined, count: number): string {
+  const base = (kind && KIND_SECTION[kind]?.notice) || "请按题号顺序作答，答案一律写在答题纸上。";
+  return `（共 ${count} 小题。${base}）`;
+}
+
+function buildExamSections(questions: QuestionDetail[], jobSections?: PaperSection[]): PrintSection[] {
+  if (jobSections?.length) {
+    const byId = new Map(questions.map((q) => [q.id, q]));
+    const out: PrintSection[] = [];
+    for (const sec of jobSections) {
+      const items = sec.questionIds.map((id) => byId.get(id)).filter((q): q is QuestionDetail => Boolean(q));
+      if (!items.length) continue;
+      const kinds = new Set(items.map((q) => q.kind));
+      const kind = kinds.size === 1 ? items[0].kind : undefined;
+      out.push({
+        title: `${CN_NUMS[out.length] || String(out.length + 1)}、${sec.title}`,
+        notice: sectionNotice(kind, items.length),
+        items: items.map((q, i) => ({ q, num: i + 1 })),
+      });
+    }
+    if (out.length) return out;
   }
 
-  // If all questions belong to one category (or English reading/cloze sequence), keep original order
-  const nonEmptyBuckets = [singleChoiceItems, multiChoiceItems, fillJudgeItems, subjItems].filter((b) => b.length > 0).length;
-  if (nonEmptyBuckets <= 1 || questions[0]?.track === "en") {
+  const buckets: Array<{ kind: string; items: QuestionDetail[] }> = [
+    { kind: "choice", items: [] },
+    { kind: "multi", items: [] },
+    { kind: "fill", items: [] },
+    { kind: "judge", items: [] },
+    { kind: "subjective", items: [] },
+  ];
+  for (const q of questions) {
+    (buckets.find((b) => b.kind === q.kind) || buckets[4]).items.push(q);
+  }
+  const filled = buckets.filter((b) => b.items.length > 0);
+  if (filled.length <= 1) {
+    const only = filled[0];
     return [
       {
-        title: "一、试题正文",
-        subtitle: `（本卷共 ${questions.length} 小题）`,
-        pointsPerItem: null,
+        title: `一、${only ? KIND_SECTION[only.kind].title : "试题"}`,
+        notice: sectionNotice(only?.kind, questions.length),
         items: questions.map((q, i) => ({ q, num: i + 1 })),
       },
     ];
   }
-
-  const sections: PrintSection[] = [];
   let num = 1;
-  let secIdx = 0;
-
-  if (singleChoiceItems.length > 0) {
-    sections.push({
-      title: `${CN_NUMS[secIdx++]}、${multiChoiceItems.length > 0 ? "单项选择题" : "选择题"}`,
-      subtitle: `（本大题共 ${singleChoiceItems.length} 小题，每小题只有一个最符合题意的选项）`,
-      pointsPerItem: null,
-      items: singleChoiceItems.map((q) => ({ q, num: num++ })),
-    });
-  }
-  if (multiChoiceItems.length > 0) {
-    sections.push({
-      title: `${CN_NUMS[secIdx++]}、多项选择题`,
-      subtitle: `（本大题共 ${multiChoiceItems.length} 小题，每小题至少有两个选项符合题意，多选或少选均不得分）`,
-      pointsPerItem: null,
-      items: multiChoiceItems.map((q) => ({ q, num: num++ })),
-    });
-  }
-  if (fillJudgeItems.length > 0) {
-    sections.push({
-      title: `${CN_NUMS[secIdx++]}、填空与判断题`,
-      subtitle: `（本大题共 ${fillJudgeItems.length} 小题，请将答案直接写在指定横线或括号处）`,
-      pointsPerItem: null,
-      items: fillJudgeItems.map((q) => ({ q, num: num++ })),
-    });
-  }
-  if (subjItems.length > 0) {
-    sections.push({
-      title: `${CN_NUMS[secIdx++]}、解答与综合应用题`,
-      subtitle: `（本大题共 ${subjItems.length} 小题，请写出必要的文字说明、推导过程或算法步骤）`,
-      pointsPerItem: null,
-      items: subjItems.map((q) => ({ q, num: num++ })),
-    });
-  }
-
-  return sections;
+  return filled.map((b, i) => ({
+    title: `${CN_NUMS[i] || String(i + 1)}、${KIND_SECTION[b.kind].title}`,
+    notice: sectionNotice(b.kind, b.items.length),
+    items: b.items.map((q) => ({ q, num: num++ })),
+  }));
 }
 
 export const PrintStudio: React.FC<PrintStudioProps> = ({ job, onClose }) => {
@@ -158,7 +154,7 @@ export const PrintStudio: React.FC<PrintStudioProps> = ({ job, onClose }) => {
 
   // Print options
   const [layoutStyle, setLayoutStyle] = useState<"exam" | "compact">("exam");
-  const [showSealLine, setShowSealLine] = useState(false);
+  const [showSealLine, setShowSealLine] = useState(true);
   const [answerBoxStyle, setAnswerBoxStyle] = useState<"blank" | "dot" | "lined" | "none">("none");
   const [includeAnswers, setIncludeAnswers] = useState(true);
   const [includeAnalysis, setIncludeAnalysis] = useState(true);
@@ -210,8 +206,8 @@ export const PrintStudio: React.FC<PrintStudioProps> = ({ job, onClose }) => {
   }, [job]);
 
   const sections = useMemo(
-    () => buildExamSections(questions),
-    [questions]
+    () => buildExamSections(questions, job?.kind === "paper" ? job.sections : undefined),
+    [questions, job]
   );
 
   const orderedFlat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
@@ -246,6 +242,8 @@ export const PrintStudio: React.FC<PrintStudioProps> = ({ job, onClose }) => {
   const totalScore = job.examMeta?.totalScore || trackMeta.defaultScore;
   const subjectCode = job.examMeta?.subjectCode || trackMeta.code;
   const dateStr = new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
+  const isOfficialPaper = job.kind === "paper";
+  const paperTitle = job.examMeta?.year ? `${job.examMeta.year} 年 ${trackMeta.subject}` : job.title;
 
   const boxStyleClass =
     answerBoxStyle === "dot" ? "dot-grid" : answerBoxStyle === "lined" ? "lined-grid" : "";
@@ -257,18 +255,12 @@ export const PrintStudio: React.FC<PrintStudioProps> = ({ job, onClose }) => {
         isExamMode && showSealLine ? "has-seal-line" : ""
       }`}
     >
-      {/* Left Sealing Gutter in Exam-Hall Mode */}
       {isExamMode && showSealLine && (
-        <div className="exam-seal-gutter">
-          <span>密</span>
-          <span>封</span>
-          <span>线</span>
-          <span>内</span>
-          <span>不</span>
-          <span>要</span>
-          <span>答</span>
-          <span>题</span>
-        </div>
+        <aside className="exam-seal" aria-hidden="true">
+          <span>密封线内不要答题</span>
+          <span>准考证号</span>
+          <span>姓名</span>
+        </aside>
       )}
 
       {/* HANDBOOK MODE */}
@@ -339,29 +331,47 @@ export const PrintStudio: React.FC<PrintStudioProps> = ({ job, onClose }) => {
         </>
       )}
 
-      {/* EXAM-HALL PAPER / WORKSHEET MODE */}
       {!isHandbook && isExamMode && (
         <>
-          <div className="exam-masthead">
-            <div className="exam-masthead-kicker">{trackMeta.examLine}</div>
-            <div className="exam-masthead-title">{job.title}</div>
-            <div className="exam-masthead-sub">
-              科目代码 {subjectCode} · 考试时间 {durationMin} 分钟 · 满分 {totalScore} 分 · 共 {orderedFlat.length} 题
+          <header className="exam-masthead">
+            <div className="exam-confidential">（自用复习卷 · 非正式考试用卷）</div>
+            <div className="exam-school">{trackMeta.school}</div>
+            <div className="exam-year">
+              {job.examMeta?.year
+                ? `${job.examMeta.year} 年招收硕士研究生入学考试试题`
+                : "硕士研究生入学考试自测试题"}
             </div>
-          </div>
+            <h1 className="exam-masthead-title">
+              {subjectCode}　{paperTitle.replace(/^\d{4} 年 /, "")}
+            </h1>
+            <div className="exam-rule" />
+            <table className="exam-info">
+              <tbody>
+                <tr>
+                  <td>考试时间：{durationMin} 分钟</td>
+                  <td>满分：{totalScore} 分</td>
+                  <td>共 {orderedFlat.length} 题</td>
+                </tr>
+                <tr>
+                  <td>姓名　______________</td>
+                  <td>准考证号　____________________</td>
+                  <td>得分　________</td>
+                </tr>
+              </tbody>
+            </table>
+          </header>
 
-          <div className="exam-candidate-row">
-            <span>姓名：______________</span>
-            <span>准考证号：____________________</span>
-            <span>日期：{dateStr}</span>
-          </div>
+          <ol className="exam-notices">
+            <li>答卷前，考生务必将自己的姓名、准考证号填写在本页和答题纸规定的位置。</li>
+            <li>答案必须写在答题纸上，写在试题纸上的答案无效。答题纸必须注明题号。</li>
+            <li>选择题、填空题的答案写在答题纸相应的表格或横线上；解答题应写出必要的文字说明、证明过程或演算步骤。</li>
+          </ol>
 
-          {/* Sections & Questions */}
           {sections.map((sec, sIdx) => (
-            <div key={sIdx}>
+            <section key={sIdx} className="exam-part">
               <div className="exam-section-header">
-                <span className="exam-section-title">{sec.title}</span>
-                <span className="exam-section-sub">{sec.subtitle}</span>
+                <div className="exam-section-title">{sec.title}</div>
+                <div className="exam-section-sub">{sec.notice}</div>
               </div>
 
               {sec.items.map(({ q, num }, idxInSec) => {
@@ -375,61 +385,51 @@ export const PrintStudio: React.FC<PrintStudioProps> = ({ job, onClose }) => {
                 const boxHeight = isSubj ? (q.track === "math" || q.track === "953" ? 210 : 170) : 85;
 
                 return (
-                  <React.Fragment key={q.id}>
+                  <article key={q.id} className="exam-question">
                     {showPassage && q.passage && (
                       <div className="exam-passage">
-                        <div className="exam-passage-label">Reading Material / Passage</div>
+                        <div className="exam-passage-label">阅读材料</div>
                         <div
                           className="rich-content"
                           dangerouslySetInnerHTML={{ __html: renderHtml(q.passage, false) }}
                         />
                       </div>
                     )}
-
-                    <div className="exam-question">
-                      <div className="exam-q-stem-row">
-                        <span className="exam-q-num">
-                          {num}.
-                          {sec.pointsPerItem && (
-                            <span className="exam-q-points">（{sec.pointsPerItem}分）</span>
+                    <div className="exam-q-stem-row">
+                      <span className="exam-q-num">{num}.</span>
+                      <div className="exam-q-body">
+                        <span
+                          className="rich-content"
+                          dangerouslySetInnerHTML={{ __html: renderHtml(q.stem, q.stemIsHtml) }}
+                        />
+                        {(q.kind === "choice" || q.kind === "multi" || q.kind === "judge") &&
+                          stemNeedsAnswerBracket(q.stem, q.stemIsHtml) && (
+                            <span className="exam-answer-slot">（　　）</span>
                           )}
-                        </span>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <span
-                            className="rich-content"
-                            dangerouslySetInnerHTML={{ __html: renderHtml(q.stem, q.stemIsHtml) }}
-                          />
-                          {(q.kind === "choice" || q.kind === "multi" || q.kind === "judge") &&
-                            stemNeedsAnswerBracket(q.stem, q.stemIsHtml) && (
-                              <span style={{ fontWeight: 600, marginLeft: "4pt" }}>（ &nbsp;&nbsp;&nbsp;&nbsp; ）</span>
-                            )}
-                        </div>
+                        {q.options && Object.keys(q.options).length > 0 && (
+                          <div className={optionsClassName(q.options)}>
+                            {Object.entries(q.options).map(([k, v]) => (
+                              <div key={k} className="exam-opt">
+                                <strong>{k}.</strong>
+                                <span
+                                  className="rich-content"
+                                  dangerouslySetInnerHTML={{ __html: renderHtml(v, q.optionsAreHtml) }}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {needAnswerBox && (
+                          <div className={`exam-answer-box ${boxStyleClass}`} style={{ height: `${boxHeight}px` }}>
+                            <span className="exam-answer-cue">{isSubj ? "解：" : "演草："}</span>
+                          </div>
+                        )}
                       </div>
-
-                      {q.options && Object.keys(q.options).length > 0 && (
-                        <div className={optionsClassName(q.options)}>
-                          {Object.entries(q.options).map(([k, v]) => (
-                            <div key={k} style={{ display: "flex", gap: "4pt", alignItems: "baseline" }}>
-                              <strong style={{ flexShrink: 0 }}>{k}.</strong>
-                              <span
-                                className="rich-content"
-                                dangerouslySetInnerHTML={{ __html: renderHtml(v, q.optionsAreHtml) }}
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {needAnswerBox && (
-                        <div className={`exam-answer-box ${boxStyleClass}`} style={{ height: `${boxHeight}px` }}>
-                          <span className="exam-answer-cue">{isSubj ? "解：" : "演草："}</span>
-                        </div>
-                      )}
                     </div>
-                  </React.Fragment>
+                  </article>
                 );
               })}
-            </div>
+            </section>
           ))}
         </>
       )}
@@ -649,7 +649,7 @@ export const PrintStudio: React.FC<PrintStudioProps> = ({ job, onClose }) => {
                         <div>
                           <div className="text-xs font-medium text-[var(--text-primary)]">左侧装订密封线</div>
                           <div className="text-[11px] text-[var(--text-muted)]">
-                            还原真题卷左侧「密封线内不要答题」竖排栏
+                            {isOfficialPaper ? "真题卷默认印出「密封线内不要答题」" : "练习卷默认印出，可关闭"}
                           </div>
                         </div>
                         <Switch checked={showSealLine} onChange={setShowSealLine} />

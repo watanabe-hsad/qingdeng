@@ -4,7 +4,7 @@
 
 - **在线主地址**：https://hsad.xyz/qingdeng/
 - **备用地址**：https://watanabe-hsad.github.io/qingdeng/
-- **全科完整体（青灯私服）**：需要 1.9 GB 完整本地数学图库 + 西电 953 / 英语一 / 政治 / 408 全科精校与 FSRS 复习，见 [`../README.md`](../README.md) 或直接联系 **QQ `2951318190`**。
+- **线上五科实例**：如需完整本地数学图池及其他科目精校题库与 FSRS 复习，见 [`../README.md`](../README.md) 或联系 **QQ `2951318190`**。
 
 不要用 `file://` 直接双击 `index.html`，分类和题目分片通过 `fetch` 加载 JSON，需要 HTTP 服务：
 

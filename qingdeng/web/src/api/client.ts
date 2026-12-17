@@ -1,6 +1,10 @@
 import type {
   AdminUserItem,
+  AiAuditResult,
+  AiConfigPublic,
+  AiInkGradeResult,
   BootstrapData,
+  CollectionItemSummary,
   ErrorBreakdown,
   ErrorType,
   HandbookBook,
@@ -11,15 +15,19 @@ import type {
   MasteryLabel,
   OverviewData,
   PaperSummary,
+  QuestionCollection,
   QuestionEnvelope,
+  QuestionIssueRecord,
   QuestionSummary,
   RecommendedItem,
+  TimeBreakdown,
   TrackId,
   TrackProgressOverview,
   TreeNode,
   VocabItem,
   VocabSummary,
   WordLookupResult,
+  YearTopicHeatmap,
 } from "../types";
 
 export class ApiError extends Error {
@@ -66,8 +74,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  saveUserPreferences: (payload: { show408Track?: boolean }) =>
-    request<{ ok: boolean; show408Track: boolean }>("/api/user/preferences", {
+  saveUserPreferences: (payload: { show408Track?: boolean; examDate?: string }) =>
+    request<{ ok: boolean; show408Track: boolean; examDate: string }>("/api/user/preferences", {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
@@ -503,16 +511,217 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  toggleBookmark: (track: TrackId, questionId: string, collectionName = "重点收藏") =>
+  toggleBookmark: (track: TrackId, questionId: string, collectionName = "重点收藏", collectionId?: number) =>
     request<{ bookmarked: boolean }>("/api/collections/toggle", {
       method: "POST",
-      body: JSON.stringify({ track, questionId, collectionName }),
+      body: JSON.stringify({ track, questionId, collectionName, collectionId }),
     }),
+
+  listCollections: () => request<{ collections: QuestionCollection[] }>("/api/collections"),
+
+  createCollection: (payload: { name: string; description?: string }) =>
+    request<{ ok: boolean; collection: QuestionCollection }>("/api/collections", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteCollection: (id: number) =>
+    request<{ ok: boolean; deleted: string }>(`/api/collections/${id}`, { method: "DELETE" }),
+
+  getCollectionItems: (id: number, track?: TrackId) =>
+    request<{
+      collection: { id: number; name: string; description: string; shareCode: string };
+      items: CollectionItemSummary[];
+    }>(track ? `/api/collections/${id}/items?track=${track}` : `/api/collections/${id}/items`),
+
+  addBatchToCollection: (payload: {
+    collectionId?: number;
+    collectionName?: string;
+    track: TrackId;
+    questionIds: string[];
+  }) =>
+    request<{ ok: boolean; collectionId: number; added: number }>("/api/collections/add-batch", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  shareCollection: (id: number) =>
+    request<{ ok: boolean; shareCode: string; name: string }>(`/api/collections/${id}/share`, {
+      method: "POST",
+    }),
+
+  importCollection: (payload: { shareCode: string; name?: string }) =>
+    request<{ ok: boolean; collection: { id: number; name: string; description: string; count: number } }>(
+      "/api/collections/import",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
 
   // Analytics & Diagnosis
   getMastery: (track: TrackId) =>
-    request<{ track: TrackId; items: KnowledgeMasteryItem[]; errorBreakdown: ErrorBreakdown }>(
-      `/api/analytics/${track}/mastery`
+    request<{
+      track: TrackId;
+      items: KnowledgeMasteryItem[];
+      errorBreakdown: ErrorBreakdown;
+      timeBreakdown?: TimeBreakdown;
+      yearTopicHeatmap?: YearTopicHeatmap;
+    }>(`/api/analytics/${track}/mastery`),
+
+  // AI Assistant (BYOK OpenAI-Compatible)
+  getAiConfig: () => request<AiConfigPublic>("/api/ai/config"),
+
+  saveAiConfig: (payload: {
+    enabled?: boolean;
+    baseUrl?: string;
+    apiKey?: string;
+    clearApiKey?: boolean;
+    model?: string;
+    visionModel?: string;
+  }) =>
+    request<{ ok: boolean; config: AiConfigPublic }>("/api/ai/config", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  testAiConfig: (payload?: { baseUrl?: string; apiKey?: string; model?: string }) =>
+    request<{ ok: boolean; latencyMs: number; model: string; reply: string }>("/api/ai/test", {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
+
+  streamAiTutor: async (
+    payload: {
+      track: TrackId;
+      questionId: string;
+      mode: "hint" | "explain" | "chat";
+      messages?: Array<{ role: "user" | "assistant"; content: string }>;
+      userAnswer?: string;
+      blindMode?: boolean;
+      includeHandbook?: boolean;
+    },
+    handlers: {
+      onDelta: (text: string) => void;
+      onReasoning?: (text: string) => void;
+      signal?: AbortSignal;
+    }
+  ): Promise<void> => {
+    const res = await fetch("/api/ai/tutor", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: handlers.signal,
+    });
+    if (!res.ok || !res.body) {
+      const txt = await res.text().catch(() => "");
+      let msg = `请求失败 (${res.status})`;
+      try {
+        msg = JSON.parse(txt)?.error || msg;
+      } catch {}
+      throw new ApiError(msg, res.status);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || "";
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+          const jsonStr = line.slice(5).trim();
+          if (!jsonStr) continue;
+          const evt = JSON.parse(jsonStr) as {
+            delta?: string;
+            reasoning?: string;
+            done?: boolean;
+            error?: string;
+          };
+          if (evt.error) throw new Error(evt.error);
+          if (evt.reasoning && handlers.onReasoning) handlers.onReasoning(evt.reasoning);
+          if (evt.delta) handlers.onDelta(evt.delta);
+          if (evt.done) return;
+        }
+      }
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {}
+    }
+  },
+
+  gradeInkWithAi: (payload: {
+    track: TrackId;
+    questionId: string;
+    imageDataUrl: string;
+    strokes: InkStroke[];
+    stemStrokes?: InkStroke[];
+    paperStyle?: "dot" | "lined" | "blank";
+    canvasHeight?: number;
+    stageLabel?: string;
+  }) =>
+    request<AiInkGradeResult>("/api/ai/grade-ink", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  auditQuestionWithAi: (payload: { track: TrackId; questionId: string; userNote?: string }) =>
+    request<{ ok: boolean; model: string; audit: AiAuditResult }>("/api/ai/audit-question", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  // Question Quality & Errata Closure
+  submitQuestionIssue: (payload: {
+    track: TrackId;
+    questionId: string;
+    issueType: string;
+    description: string;
+    aiAudit?: AiAuditResult | null;
+    suggestedPatch?: Record<string, unknown> | null;
+  }) =>
+    request<{ ok: boolean; id: number; createdAt: number }>("/api/quality/issues", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listQuestionIssues: (params?: { track?: TrackId; status?: string; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.track) sp.set("track", params.track);
+    if (params?.status) sp.set("status", params.status);
+    if (params?.limit) sp.set("limit", String(params.limit));
+    const qs = sp.toString();
+    return request<{
+      items: QuestionIssueRecord[];
+      summary: { open: number; resolved: number; ignored: number };
+    }>(qs ? `/api/quality/issues?${qs}` : "/api/quality/issues");
+  },
+
+  updateQuestionIssue: (
+    id: number,
+    payload: {
+      status?: "open" | "resolved" | "ignored";
+      reviewerNote?: string;
+      suggestedPatch?: Record<string, unknown> | null;
+    }
+  ) =>
+    request<{ ok: boolean; updatedAt: number }>(`/api/quality/issues/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteQuestionIssue: (id: number) =>
+    request<{ ok: boolean }>(`/api/quality/issues/${id}`, { method: "DELETE" }),
+
+  exportQualityPatch: (track: TrackId, status = "open") =>
+    request<{ fileName: string; track: TrackId; count: number; patch: Record<string, Record<string, unknown>> }>(
+      `/api/quality/export-patch?track=${track}&status=${status}`
     ),
 
   // Handbook (Merged + Edit + Pin)

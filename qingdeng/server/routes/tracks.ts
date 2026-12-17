@@ -17,6 +17,7 @@ import {
 import { errRes, jsonRes, readJson, type RouteContext } from "../http";
 import {
   annotateTreeWithMastery,
+  buildTrackAnalyticsInsights,
   buildTrackProgress,
   collectNonOrphanTreeIds,
   computeUserOverview,
@@ -31,15 +32,18 @@ export async function handleTrackRoutes(ctx: RouteContext): Promise<Response | n
     return jsonRes(computeUserOverview(user.id));
   }
 
-  // Track knowledge mastery table
+  // Track knowledge mastery table + timing breakdown + past-paper heatmap
   const masteryMatch = path.match(/^\/api\/analytics\/([^/]+)\/mastery$/);
   if (masteryMatch && method === "GET") {
     const track = masteryMatch[1];
     if (!isTrackId(track)) return errRes("无效学科", 400);
+    const insights = buildTrackAnalyticsInsights(user.id, track);
     return jsonRes({
       track,
       items: getTrackKnowledgeMastery(user.id, track),
       errorBreakdown: getErrorBreakdown(user.id, track),
+      timeBreakdown: insights.timeBreakdown,
+      yearTopicHeatmap: insights.yearTopicHeatmap,
     });
   }
 

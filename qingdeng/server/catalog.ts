@@ -116,6 +116,11 @@ export interface QuestionDetail extends QuestionSummary {
   refineNotes?: string | null;
 }
 
+export interface PaperSection {
+  title: string;
+  questionIds: string[];
+}
+
 export interface PaperSummary {
   id: string;
   track: TrackId;
@@ -125,6 +130,7 @@ export interface PaperSummary {
   durationMin: number;
   questionCount: number;
   questionIds: string[];
+  sections?: PaperSection[];
   note?: string;
   isReview?: boolean;
 }
@@ -666,20 +672,36 @@ function loadCsTrack(): TrackData {
     };
   });
 
-  // Build 408 papers by year
+  // Build 408 papers by year. Official paper: 选择题 1–40, then 综合应用题 by subject.
+  const CS_SECTION_ORDER = ["ds", "co", "os", "cn"];
   const papers: PaperSummary[] = [...byYear.entries()]
     .sort((a, b) => b[0] - a[0])
     .map(([year, qids]) => {
       const sorted = [...qids].sort((a, b) => (byId.get(a)?.questionIndex || 0) - (byId.get(b)?.questionIndex || 0));
+      const choice = sorted.filter((id) => (byId.get(id)?.questionIndex || 0) <= 40);
+      const essayBySub = new Map<string, string[]>();
+      for (const id of sorted) {
+        if ((byId.get(id)?.questionIndex || 0) <= 40) continue;
+        const sc = byId.get(id)?.subjectCode || "ds";
+        if (!essayBySub.has(sc)) essayBySub.set(sc, []);
+        essayBySub.get(sc)!.push(id);
+      }
+      const sections: PaperSection[] = [];
+      if (choice.length) sections.push({ title: "单项选择题", questionIds: choice });
+      for (const sc of CS_SECTION_ORDER) {
+        const ids = essayBySub.get(sc);
+        if (ids?.length) sections.push({ title: `${CS_SUBJECTS[sc] || sc}综合应用题`, questionIds: ids });
+      }
       return {
         id: `408:${year}`,
-        track: "cs",
+        track: "cs" as TrackId,
         title: `408 计算机学科专业基础 ${year} 年真题`,
         year,
         category: "408 历年真题",
         durationMin: 180,
         questionCount: sorted.length,
         questionIds: sorted,
+        sections,
       };
     });
 
@@ -1009,7 +1031,7 @@ function load953Track(): TrackData {
           year?: number;
           duration?: number;
           note?: string;
-          sections?: Array<{ questions?: Array<{ questionKey: string }> }>;
+          sections?: Array<{ name?: string; questions?: Array<{ questionKey: string }> }>;
         }>;
       })
     : { papers: [] };
@@ -1244,11 +1266,16 @@ function load953Track(): TrackData {
   // Build 953 papers from preloaded papers.json with clean categories
   const papers: PaperSummary[] = [];
   for (const p of rawPapersData.papers || []) {
+    const sections: PaperSection[] = [];
     const qids: string[] = [];
     for (const sec of p.sections || []) {
+      const secIds: string[] = [];
       for (const q of sec.questions || []) {
-        if (q.questionKey && byId.has(q.questionKey)) qids.push(q.questionKey);
+        if (q.questionKey && byId.has(q.questionKey)) secIds.push(q.questionKey);
       }
+      if (!secIds.length) continue;
+      sections.push({ title: sec.name || "试题", questionIds: secIds });
+      qids.push(...secIds);
     }
     if (!qids.length) continue;
     const isMock = /mock|押题|模拟/i.test(p.paperId) || /模拟|押题/.test(p.title);
@@ -1268,6 +1295,7 @@ function load953Track(): TrackData {
       durationMin: p.duration || 180,
       questionCount: qids.length,
       questionIds: qids,
+      sections,
       note: p.note,
     });
   }
@@ -1580,7 +1608,22 @@ function loadMathTrack(): TrackData {
 
   const papers: PaperSummary[] = rawPapers
     .map((p, idx) => {
-      const qids = (p.questions || []).map(([qid]) => String(qid)).filter((id) => byId.has(id));
+      const slots = (p.questions || [])
+        .map(([qid, n]) => ({ id: String(qid), n: Number(n) || 0 }))
+        .filter((s) => byId.has(s.id));
+      const qids = slots.map((s) => s.id);
+      const sections: PaperSection[] = [];
+      if (!p.review && /数[一二三]/.test(p.paper || "")) {
+        const choice = slots.filter((s) => s.n >= 1 && s.n <= 10).map((s) => s.id);
+        const fill = slots.filter((s) => s.n >= 11 && s.n <= 16).map((s) => s.id);
+        const essay = slots.filter((s) => s.n >= 17).map((s) => s.id);
+        const covered = new Set([...choice, ...fill, ...essay]);
+        const rest = slots.filter((s) => !covered.has(s.id)).map((s) => s.id);
+        if (choice.length) sections.push({ title: "选择题", questionIds: choice });
+        if (fill.length) sections.push({ title: "填空题", questionIds: fill });
+        if (essay.length) sections.push({ title: "解答题", questionIds: essay });
+        if (rest.length) sections.push({ title: "试题", questionIds: rest });
+      }
       return {
         id: p.review ? `math:review:${idx}` : `math:${p.paper}:${p.year}`,
         track: "math" as TrackId,
@@ -1590,6 +1633,7 @@ function loadMathTrack(): TrackData {
         durationMin: p.review ? Math.min(180, Math.max(30, qids.length * 4)) : 180,
         questionCount: qids.length,
         questionIds: qids,
+        sections: sections.length ? sections : undefined,
         isReview: !!p.review,
       };
     })
@@ -1643,7 +1687,7 @@ function loadEnglishTrack(): TrackData {
   const psgMap = new Map<string, Record<string, unknown>>();
   for (const p of data.passages || []) psgMap.set(String(p.id), p);
 
-  const paperMap = new Map<string, { paper: string; year: number; ids: string[] }>();
+  const paperMap = new Map<string, { paper: string; year: number; groups: Map<string, string[]> }>();
   const treeMap = new Map<string, Map<string, number>>();
   const textKey = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -1690,8 +1734,10 @@ function loadEnglishTrack(): TrackData {
 
     if (year) {
       const pKey = `en:${paper}:${year}`;
-      if (!paperMap.has(pKey)) paperMap.set(pKey, { paper, year, ids: [] });
-      paperMap.get(pKey)!.ids.push(id);
+      if (!paperMap.has(pKey)) paperMap.set(pKey, { paper, year, groups: new Map() });
+      const g = paperMap.get(pKey)!.groups;
+      if (!g.has(typ)) g.set(typ, []);
+      g.get(typ)!.push(id);
     }
 
     const kind = detectQuestionKind({ questionType: opts ? 1 : 2, typeLabel: typ, options: opts, answer: ans });
@@ -1760,18 +1806,28 @@ function loadEnglishTrack(): TrackData {
       };
     });
 
+  const EN_TYPE_ORDER = ["完形填空", "阅读理解", "新题型", "翻译", "写作", "小作文", "大作文"];
   const papers: PaperSummary[] = [...paperMap.entries()]
     .sort((a, b) => (a[1].paper === b[1].paper ? b[1].year - a[1].year : a[1].paper === "英语二" ? -1 : 1))
-    .map(([id, p]) => ({
-      id,
-      track: "en",
-      title: `${p.year} 年考研${p.paper}真题`,
-      year: p.year,
-      category: `${p.paper}真题`,
-      durationMin: 180,
-      questionCount: p.ids.length,
-      questionIds: p.ids,
-    }));
+    .map(([id, p]) => {
+      const types = [...p.groups.keys()].sort((a, b) => {
+        const ia = EN_TYPE_ORDER.indexOf(a);
+        const ib = EN_TYPE_ORDER.indexOf(b);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+      const sections = types.map((t) => ({ title: t, questionIds: p.groups.get(t)! }));
+      return {
+        id,
+        track: "en" as TrackId,
+        title: `${p.year} 年考研${p.paper}真题`,
+        year: p.year,
+        category: `${p.paper}真题`,
+        durationMin: 180,
+        questionCount: sections.reduce((n, s) => n + s.questionIds.length, 0),
+        questionIds: sections.flatMap((s) => s.questionIds),
+        sections,
+      };
+    });
 
   return {
     summaries,
